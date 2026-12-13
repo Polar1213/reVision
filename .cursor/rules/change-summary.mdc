@@ -1,0 +1,19 @@
+---
+description: After every change, summarize what changed and which lines were edited
+alwaysApply: true
+---
+
+# Change summaries
+
+After every prompt that edits code, end the reply with a short summary:
+
+- What changed, in one or two sentences
+- The files touched
+- The line ranges that were added, edited, or removed
+
+If nothing was changed, say so in one line.
+
+Example:
+
+**Changes:** Added a bounds check before drawing the preview.
+- `reVision.py` lines 240–248 (new check), line 261 (call site)
