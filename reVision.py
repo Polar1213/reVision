@@ -5,7 +5,8 @@ cmuGraphicsDir = Path(__file__).resolve().parents[1] / "cmu_graphics-version-2.0
 if str(cmuGraphicsDir) not in sys.path:
     sys.path.insert(0, str(cmuGraphicsDir))
 
-from cmu_graphics import runApp
+# CMU Graphics looks for the name app in this file when runApp starts.
+from cmu_graphics import app, runApp
 
 from constants import zoomStep, panelSize
 from interface import (

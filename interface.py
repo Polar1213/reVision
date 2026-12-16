@@ -1,4 +1,5 @@
 import math
+from pathlib import Path
 from tkinter import Tk, filedialog
 
 from PIL import Image
@@ -24,7 +25,6 @@ from constants import (
     processCtrlArea,
     shapeRectangle,
     shapeSquare,
-    zoomStep,
 )
 from image import PixImage, accuracyFromMSE
 from intelligent import edgeTraceThreshold
@@ -712,15 +712,15 @@ def processMathEntries(m):
             ("row", "Accuracy", accuracy),
         ]
     if session.engine == engineRecursive:
-        gain = session.root.splitGain if session.lastGain is None else session.lastGain
+        progress = session.progress
         pixels = session.image.width * session.image.height
         return [
             ("line", "The biggest error drop is split next."),
             ("line", "gain = parent SSE - child SSE"),
             ("line", "square -> 4 pieces, rectangle -> 2"),
-            ("row", "Leaves", f"{session.leafCount} / {session.budget}"),
-            ("row", "Gain", f"{gain:,}"),
-            ("row", "Accuracy", accuracyValue(session.totalSSE, pixels)),
+            ("row", "Leaves", f"{progress.leafCount} / {progress.budget}"),
+            ("row", "Gain", f"{progress.gain:,}"),
+            ("row", "Accuracy", accuracyValue(progress.totalSSE, pixels)),
         ]
     if session.stage == "grey":
         return [
