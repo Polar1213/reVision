@@ -1,0 +1,31 @@
+{
+  "source": "Synthetic architecture and landscape images from benchmarks/datasets.py.",
+  "scale": "Each pixel is drawn 3x3 with nearest-neighbor scaling.",
+  "progressive": {
+    "image": "landscape",
+    "size": 128,
+    "method": "recursive",
+    "shape_family": "rectangle",
+    "requested_budget": 80,
+    "actual_shapes": 80,
+    "ssim": 0.9140023610295692,
+    "snapshot_count": 80,
+    "gif_frames": 10
+  },
+  "budget_50": {
+    "uniform_shapes": 50,
+    "uniform_positive_shapes": 50,
+    "uniform_ssim": 0.6606666769089659,
+    "adaptive_shapes": 50,
+    "adaptive_ssim": 0.6877612086114478,
+    "edge_shapes": 50,
+    "edge_ssim": 0.7417232873311356
+  },
+  "matched": {
+    "uniform_positive_shapes": 50,
+    "uniform_ssim": 0.6606666769089659,
+    "adaptive_budget": 50,
+    "adaptive_shapes": 50,
+    "adaptive_ssim": 0.6877612086114478
+  }
+}
