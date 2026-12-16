@@ -230,6 +230,36 @@ def scorePartition(image, parentSSE, parts):
         return 0, None
     return parentSSE - childSSESum, pending
 
+def gainPerShape(deltaSSE, childCount):
+    added = childCount - 1
+    if added <= 0:
+        return 0.0
+    return deltaSSE / added
+
+def midpointSplits(region, shapeType, minWidth=1, minHeight=1):
+    options = []
+    if shapeType == shapeRectangle:
+        options.extend(binarySplitOptions(region))
+    else:
+        quads = quadrantRegions(region)
+        if len(quads) == 4:
+            options.append(quads)
+    feasible = []
+    for parts in options:
+        if all(
+            part.width() >= minWidth and part.height() >= minHeight
+            for part in parts
+        ):
+            feasible.append(parts)
+    return feasible
+
+class SplitCandidate:
+    def __init__(self, gainPerShape, deltaSSE, pending):
+        self.gainPerShape = gainPerShape
+        self.deltaSSE = deltaSSE
+        self.pending = pending
+        self.added = len(pending) - 1
+
 def rgbToGreyscale(image):
     from image import PixImage
     greyPix = []
@@ -315,6 +345,7 @@ class QuadTreeNode:
         self.children = [] if children is None else children
         self.splitGain = splitGain
         self._pendingChildren = None
+        self._candidates = []
 
     def isLeaf(self):
         return len(self.children) == 0
@@ -333,35 +364,21 @@ class QuadTreeNode:
         full = Region(0, 0, image.width, image.height)
         return QuadTreeNode.fromImageRegion(image, full, depth=0)
 
-def prepareLeafSplitGain(image, node, shapeType=shapeSquare):
-    region = node.region
-
-    if shapeType == shapeRectangle:
-        bestGain = 0
-        bestPending = None
-        for parts in binarySplitOptions(region):
-            gain, pending = scorePartition(image, node.sse, parts)
-            if pending is not None and gain > bestGain:
-                bestGain = gain
-                bestPending = pending
-        node.splitGain = bestGain if bestPending is not None else 0
-        node._pendingChildren = bestPending
-        return node.splitGain
-
-    if region.width() < 2 or region.height() < 2:
-        node.splitGain = 0
-        node._pendingChildren = None
-        return 0
-
-    quads = quadrantRegions(region)
-    if not quads:
-        node.splitGain = 0
-        node._pendingChildren = None
-        return 0
-
-    gain, pending = scorePartition(image, node.sse, quads)
-    node.splitGain = gain if pending is not None else 0
-    node._pendingChildren = pending
+def prepareLeafSplitGain(image, node, shapeType=shapeSquare, minWidth=1, minHeight=1):
+    node._candidates = []
+    bestDelta = 0
+    bestPending = None
+    for parts in midpointSplits(node.region, shapeType, minWidth, minHeight):
+        delta, pending = scorePartition(image, node.sse, parts)
+        if pending is None or delta <= 0:
+            continue
+        perShape = gainPerShape(delta, len(pending))
+        node._candidates.append(SplitCandidate(perShape, delta, pending))
+        if delta > bestDelta:
+            bestDelta = delta
+            bestPending = pending
+    node.splitGain = bestDelta
+    node._pendingChildren = bestPending
     return node.splitGain
 
 def splitLeafPrepared(node):
