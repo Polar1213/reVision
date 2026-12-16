@@ -1,10 +1,62 @@
-# reVision
+# ReVision — Adaptive Image Approximation & Optimization
 
-Uniform, recursive, and flood-fill reconstruction of an image into colored shapes.
+ReVision approximates an RGB image with a budget of flat colored shapes, paints those shapes, and measures the painting against the original.
 
-## Reproduce the tests from a fresh clone
+[![tests](https://github.com/Polar1213/reVision/actions/workflows/tests.yml/badge.svg)](https://github.com/Polar1213/reVision/actions/workflows/tests.yml)
 
-These checks use small images generated in memory. They do not open a window, start CMU Graphics, or download files. Python 3.12 or newer is required.
+Version 0.1.0 in `pyproject.toml`. The repository is private and has no license file. Python 3.12 or newer.
+
+## Before and after
+
+The pictures below are outputs of this repository. The sources are the synthetic landscape and architecture images in `benchmarks/datasets.py`, resized to 128×128. Each pixel is drawn 3×3 so the blocks stay visible. Captions are the measured shape counts and SSIM for that single image, not the study median.
+
+![Synthetic landscape: sky, a round sun, two bushes, and a ground plane, beside the same scene painted with 80 adaptive rectangles. The sun becomes a stepped block. SSIM on this image is 0.914.](assets/screenshots/landscape_before_after.png)
+
+![Ten frames of that landscape. The left half stays the original. The right half starts as one average color and adds midpoint rectangle splits until the budget of 80.](assets/demo.gif)
+
+![Architecture at a budget of 50. Left to right: the original building, a uniform grid (SSIM 0.661), adaptive midpoint splits (SSIM 0.688), and edge-aware flood fill (SSIM 0.742). The flood fill keeps the windows and loses most of the facade.](assets/screenshots/architecture_budget_50.png)
+
+![The same building with the uniform and adaptive methods at the same budget. The uniform grid has 50 positive-area rectangles, so the adaptive budget is 50. Both finish with 50 shapes. Adaptive SSIM is 0.688 and uniform SSIM is 0.661 on this image.](assets/comparisons/architecture_matched_budget.png)
+
+Regenerate them with `python benchmarks/make_demo_assets.py`. The counts are also in `assets/demo_notes.json`.
+
+## Features
+
+Implemented now:
+
+- Uniform grid, in square cells or wide rectangle cells.
+- Adaptive midpoint splits. Squares split into four. Rectangles split in half horizontally or vertically.
+- Edge-aware flood fill, using Sobel walls at 30% of the peak strength.
+- Optional edge and entropy weights on the adaptive ranking. The default weights are 0, so the ranking is ordinary error per added shape.
+- SSE, MSE, PSNR, SSIM, and a normalized MSE score on the painted image.
+- A CMU Graphics window, plus a headless call that does not open one.
+- A headless benchmark on the five synthetic images.
+
+Not implemented:
+
+- Cuts that are not at the midpoint.
+- Mixing square and rectangle splits in one run.
+- Multiscale edge weights, or an exhaustive search over cut positions.
+- Shape families other than rectangles and flood-fill masks.
+- The expanded benchmark at 256, 512, and 1024. The setting exists. The numbers below are the 64 and 128 run.
+
+## Benchmark highlights
+
+Default run: five synthetic images, rectangle splits, resolutions 64 and 128, budgets 50 and 250, three repeats after one warmup. Repeats collapse to a median per image, then the tables take the median across images. Timing is `perf_counter`. Memory is `tracemalloc`, not resident set size. `total_ms` includes SSIM. Machine: Python 3.14.7, Windows 11, AMD64 Family 26 Model 36, 24 CPUs. Full conditions are in [docs/benchmarks.md](docs/benchmarks.md).
+
+![SSIM and PSNR against the actual shape count. Each point is one synthetic image, the median of its repeats, for uniform, adaptive, edge-aware, and hybrid. Budgets are separate points, not a fitted curve.](benchmarks/results/figures/quality_vs_shapes.png)
+
+At 128×128 and a budget of 50, median SSIM across the five images is 0.6607 for uniform, 0.7313 for adaptive, and 0.7417 for edge-aware. The gaps are smaller than the spread across images (adaptive IQR 0.076). At that same setting, edge-aware's median MSE is 1595 against uniform's 752, so the higher SSIM is not a lower pixel error.
+
+Prefix queries matched a direct scan on 203 rectangles (maximum absolute mean error 0 and SSE error 0). The median speedup was 5.9× at 64×64 and 20.4× at 128×128.
+
+Most of the end-to-end time is the metric. At 128×128 and budget 50, the median totals are 706.5 ms uniform, 756.7 ms adaptive, and 1310 ms edge-aware. The adaptive partition itself is 28.35 ms against 3.096 ms for the uniform grid.
+
+The edge and entropy weights did not help this set. The selected pair is λ = 0, α = 0. On the development images, λ = 1 lowered SSIM by about 0.004 on architecture and landscape and added about 400 ms.
+
+The other plots are [runtime](benchmarks/results/figures/runtime_vs_resolution.png), [quality against time](benchmarks/results/figures/quality_vs_time.png), and [ablation](benchmarks/results/figures/ablation_ssim.png). The written medians are in [summary.txt](benchmarks/results/summary.txt).
+
+## Quickstart
 
 ```bash
 git clone https://github.com/Polar1213/reVision.git
@@ -12,84 +64,80 @@ cd reVision
 python -m venv .venv
 ```
 
-Windows PowerShell:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev]"
-ruff check .
-pytest
-```
-
-macOS and Linux:
+Windows:
 
 ```bash
-source .venv/bin/activate
+.venv\Scripts\activate
 python -m pip install -e ".[dev]"
-ruff check .
-pytest
+python headless.py
+python -m ruff check .
+python -m pytest
 ```
 
-`pip install -e ".[dev]"` installs the package, NumPy, Pillow, scikit-image, matplotlib, pytest, and ruff. The same commands run in GitHub Actions on Python 3.12, 3.13, and 3.14. The benchmark command needs matplotlib; the tests do not.
+macOS or Linux: `source .venv/bin/activate`, then the same three commands.
 
-Launching the window with `python reVision.py` still needs the CMU Graphics folder next to this project. The tests do not.
+`headless.py` reconstructs an 8×6 sample with square adaptive splits and a budget of 50. It prints SSE, MSE, PSNR, SSIM, the normalized MSE score, and the shape count. It does not open a window.
 
-## Rendered metrics
+The window needs the course library in a sibling directory named `cmu_graphics-version-2.0.3`. From this folder, run `python reVision.py`. Tests do not import that library.
 
-Final scores compare the original with the painted image. Split decisions still use the continuous region SSE, before the color is rounded to an integer.
+## Architecture
 
-SSE is the sum of squared channel differences. MSE divides that sum by height, width, and 3. PSNR is `10 log10(255^2 / MSE)` for 8-bit RGB. Matching images have infinite PSNR; JSON export writes that as `null`. SSIM uses scikit-image with `data_range=255` and a window of 7. If a side is shorter than 7, the window is the largest odd size that fits and is at least 3. A side shorter than 3 leaves SSIM as `null`. The old percentage is kept as the normalized MSE score, `100 * (1 - MSE / 255^2)`. It is not classification accuracy.
+```text
+RGB image -> configuration -> engine -> primitives -> renderer and metrics -> window or headless result
+```
 
-Edge preservation is the cosine similarity of the Sobel magnitude maps. If both maps are all zero, the score is 1. If only one is all zero, the score is 0. Two flat colors of different brightness therefore score 1, because neither has an edge direction.
+The engine methods are the uniform grid, adaptive midpoint splits, and edge-aware flood fill. The window is a caller of that engine. The benchmark times the stages separately. Details and the file map are in [docs/architecture.md](docs/architecture.md).
 
-Shape efficiency is `height * width / actual primitive count`: pixels per shape, not a compression ratio. Rectangular modes count cells with positive area, so an empty grid cell is left out. Flood-fill regions are counted one each.
+## Algorithms
 
-`seconds` is wall-clock time from `perf_counter` for that reconstruction call, including the rendered-metric pass. `peakBytes` is the tracemalloc peak during the same call. It is Python allocation, not the operating-system resident set. Those two values change from run to run.
+Rectangle error uses a summed-area table: one `O(HW)` pass, then `O(1)` per rectangle. The adaptive search always cuts at a midpoint and spends the budget on the split with the largest error drop per added shape. It is greedy, and a midpoint can miss an edge that does not lie on that cut. Flood fill is a separate pixel scan behind Sobel walls.
 
-## Behavior
+Derivations, the heap policy, complexity, and the metric definitions are in [docs/algorithms.md](docs/algorithms.md).
 
-Rectangular mean and SSE use a summed-area table. The mean is `sum / n`, and the SSE is `sum(x^2) - sum(x)^2 / n`, with the table built in float64 before any squaring. A query is constant for the three channels after one pass over the image. The painted color is that mean rounded to the nearest uint8. Uniform and adaptive reconstruction use the same image, shape family, and shape budget. Adaptive square splits stay four-way and adaptive rectangle splits stay two-way. The queue orders those splits by error drop per added shape. Flood fill remains its own mode and still averages each mask by scanning its pixels.
-
-## Hybrid score
-
-This is an optional experiment. The default is `lambda = 0` and `alpha = 0`, which is the unweighted error drop per added shape.
-
-Edge strength uses the existing Sobel kernels. The kernel is applied only where it lies inside the image, so the one-pixel border stays 0. The response is divided by its maximum. An all-zero gradient stays all zero. That strength is a stand-in for structure, not for what a person would notice.
-
-Entropy uses 16 grayscale counts. `H = -sum(p log2 p)` over nonzero bins, and `Hnorm = H / 4`. A flat region has entropy 0. Entropy is not an edge detector.
-
-With `lambda >= 0`, pixel weight is `1 + lambda * E`. Weighted SSE is computed per channel from summed-area tables of `w`, `w x`, and `w x²`, then added across channels. The same edge map is kept for the whole run. Region entropy is cached. The split priority is
-
-`hybrid = weighted error drop / added shapes * (1 + alpha * Hnorm of the parent)`
-
-`alpha >= 0`. Painted colors stay the ordinary rounded mean, so ordinary SSE remains comparable.
-
-On two 12×8 development images, the left half is flat and the right half is noise. Rectangle budget is 9. The grid is 0, 0.5, 1, and 2 for both parameters. Mean ordinary SSE is lowest at lambda 0 and alpha 0: 562940. The other pairs are equal or worse. Lambda 2 with alpha 0, 0.5, or 1 is the worst mean, 565628. One held-out 12×8 image has noise only in the bottom-right 4×4 corner. At the chosen parameters its ordinary SSE is 190393 with 9 leaves. Alpha 2 on that image raises ordinary SSE to 201450 and does not place more leaves in the corner.
-
-Failure modes: midpoint cuts do not move to an edge, so extra edge weight can choose a worse ordinary partition. Parent entropy can favor a noisy region whose split does not lower rendered error. The one-pixel border has edge strength 0. Rounded colors can make rendered SSE differ slightly from the accounted continuous SSE. A weighted priority does not guarantee a lower ordinary SSE at the same budget. No new shape family is added.
-
-Choosing a file for upload reads the suffix with `Path`, so an unsupported file is rejected instead of raising `NameError`.
-
-## Benchmark
-
-The benchmark does not open the window. From the repository root:
+## Reproducing the experiments
 
 ```bash
 python benchmarks/run_benchmarks.py
+python benchmarks/generate_plots.py
 ```
 
-That default config writes `benchmarks/results/` and the plots under `benchmarks/results/figures/`. `python benchmarks/generate_plots.py` redraws the plots and `summary.txt` from the CSVs. `--config expanded` is the larger plan: 256, 512, and 1024, budgets 50, 100, 250, 500, and 1000, and five repeats. The default command does not run that plan.
+The first command runs the default matrix and writes `benchmarks/results/`. The second redraws the plots from those tables. `python benchmarks/run_benchmarks.py --config expanded` is the unrun 256 / 512 / 1024 setting. Leave a large expanded log uncommitted.
 
-The five images are synthetic stand-ins for a portrait, landscape, architecture, illustration, and texture. They are generated from fixed seeds in `benchmarks/datasets.py`. There is no downloaded dataset and no third-party license. The canonical frame is 256×256. A smaller resolution is a Lanczos resize of that full frame, with no crop. Portrait, landscape, and architecture are the development split. Illustration and texture are held out. The shared controls are rectangle shapes, seed 15, one warmup, and three timed repeats.
+| Item | Path |
+| --- | --- |
+| Dataset manifest | [benchmarks/results/manifest.json](benchmarks/results/manifest.json) |
+| Machine and packages | [benchmarks/results/environment.json](benchmarks/results/environment.json) |
+| Medians | [benchmarks/results/summary.txt](benchmarks/results/summary.txt) |
+| Quality, runtime, ablation | [quality.csv](benchmarks/results/quality.csv), [runtime.csv](benchmarks/results/runtime.csv), [ablation.csv](benchmarks/results/ablation.csv) |
+| Methodology | [docs/benchmarks.md](docs/benchmarks.md) |
 
-`preprocess_ms` builds the summed-area table, and the edge map when a method needs it. `reconstruct_ms` is the partition only. `render_ms` paints the raster. Metric evaluation is outside those three timers and is included in `total_ms`. CSV writes are not. `peak_memory_mb` is the largest tracemalloc peak among the three stages, in mebibytes. It is not the process resident set. Repeats are collapsed with the median inside each image. Summaries then use the median and IQR across images. Budgets are not treated as extra images.
+## Limitations
 
-On this machine (Python 3.14.7, Windows 11, 24 logical processors; see `environment.json`), the default run found:
+- Published timings and quality are for 64×64 and 128×128 synthetic images. They are not a result on photographs or on 1024×1024.
+- Midpoint cuts cannot move onto a feature that misses the midpoint.
+- A higher SSIM can come with a worse MSE. Edge preservation is a cosine of edge maps, not a color error. Shape efficiency is pixels per shape, not a compression ratio.
+- `tracemalloc` is not the process resident set size. SSIM dominates the recorded end-to-end time.
+- SSIM is omitted when a side is shorter than 3 pixels. The 8×6 sample uses a window of 5.
+- Hybrid weights raised cost and did not raise quality on this set.
 
-- Integral rectangle queries match the scan. The maximum absolute mean and SSE differences were 0 on 203 rectangles. Query time is the median of 3 passes on the architecture image. At 128×128 the scan took 214.8 ms and the integral queries 10.54 ms, so speedup = 214.8 / 10.54 = 20.4 and the percent reduction is 95.1. At 64×64 the same formula gives speedup 5.9. That speedup is the query loop, not end-to-end reconstruction.
-- End-to-end time is mostly SSIM. At 128×128 and budget 50, uniform reconstruction is about 3 ms and the total is about 707 ms. Adaptive reconstruction is slower than uniform (about 28 ms versus 3 ms at that setting) and its total is higher.
-- Across the five images, edge-aware SSIM is higher and its MSE is worse at budget 50 (128×128 median SSIM 0.742 versus adaptive 0.731, median MSE 1595 versus 888). The image IQR on SSIM is large, about 0.08 to 0.23 depending on the method.
-- Uniform budget 250 produces 242 positive-area shapes, not 250. Empty grid cells are not counted.
-- The development ablation keeps lambda 0 and alpha 0. Entropy alone did not change SSIM and added about 500 ms. Edge weight lowered SSIM on architecture and landscape and added about 400 ms. The full hybrid was also measured on the two held-out images: illustration SSIM changed by about −0.0007 and texture by about −0.012, with about 550 ms more total time. Shape normalization is not applicable, because square and rectangle splits are not mixed.
+## Roadmap
 
-The low-SSIM example at 128×128 and budget 50 is architecture (adaptive SSIM 0.688). The high-SSIM example is landscape (0.884). The largest hybrid gap on the development images is architecture, about −0.004 SSIM. Those three pictures are chosen by that rule.
+The unimplemented list in Features is the roadmap: off-midpoint cuts, mixed split families, multiscale weights, and a measured run of the expanded resolutions. Those are not in the engine.
+
+## Citations
+
+- Franklin C. Crow, “Summed-Area Tables for Texture Mapping,” SIGGRAPH, 1984. The rectangle queries follow that prefix construction.
+- Sobel and Feldman, “A 3×3 Isotropic Gradient Operator for Image Processing,” 1968. The kernels in `algorithm.py` are that operator. The border is left at 0.
+- C. E. Shannon, “A Mathematical Theory of Communication,” Bell System Technical Journal, 1948. Entropy here uses 16 luminance bins.
+- Z. Wang, A. C. Bovik, H. R. Sheikh, and E. P. Simoncelli, “Image Quality Assessment: From Error Visibility to Structural Similarity,” IEEE Transactions on Image Processing, 2004. The score is scikit-image with a uniform window and `data_range=255`, not the paper's Gaussian window.
+- PSNR is `10 log10(255² / MSE)`, through scikit-image. Infinite PSNR is written as JSON `null`.
+
+## License and attribution
+
+This repository does not grant a license. It stays private.
+
+The synthetic images are generated by `benchmarks/datasets.py`. No third-party photograph is included.
+
+ReVision is a project for Carnegie Mellon 15-112. The desktop window uses the course CMU Graphics library, which is not part of this repository. The reconstruction, tests, and benchmark run without it.
+
+An AI coding assistant helped draft parts of the code and this documentation. The tests and the measured benchmark are the check on the behavior.
