@@ -1,0 +1,69 @@
+Correctness: scan versus integral on the same rectangles.
+Timing is perf_counter. Memory in the other tables is tracemalloc, not RSS.
+  64px  rectangles 203  max |mean| 0  max |SSE| 0  scan 72.31 ms  integral 12.26 ms  speedup 5.9  percent_reduction 83
+  128px  rectangles 203  max |mean| 0  max |SSE| 0  scan 214.8 ms  integral 10.54 ms  speedup 20.4  percent_reduction 95.1
+
+Quality: median across images of each image's median repeat. n is the image count.
+  64px  budget 50
+    uniform       n=5  shapes 50  SSIM 0.5124 (IQR 0.1184)  PSNR 19.55  MSE 721.6
+    adaptive      n=5  shapes 50  SSIM 0.5877 (IQR 0.1235)  PSNR 18.92  MSE 833.2
+    edge-aware    n=5  shapes 50  SSIM 0.6774 (IQR 0.2079)  PSNR 17.05  MSE 1283
+    hybrid        n=5  shapes 50  SSIM 0.5885 (IQR 0.12)  PSNR 18.77  MSE 863
+  64px  budget 250
+    uniform       n=5  shapes 242  SSIM 0.7037 (IQR 0.1391)  PSNR 21.09  MSE 506.4
+    adaptive      n=5  shapes 250  SSIM 0.7143 (IQR 0.2786)  PSNR 21.19  MSE 494.1
+    edge-aware    n=5  shapes 250  SSIM 0.7516 (IQR 0.07457)  PSNR 21.25  MSE 487.8
+    hybrid        n=5  shapes 250  SSIM 0.7047 (IQR 0.3083)  PSNR 20.76  MSE 546.3
+  128px  budget 50
+    uniform       n=5  shapes 50  SSIM 0.6607 (IQR 0.09053)  PSNR 19.37  MSE 752
+    adaptive      n=5  shapes 50  SSIM 0.7313 (IQR 0.0761)  PSNR 18.65  MSE 888.1
+    edge-aware    n=5  shapes 50  SSIM 0.7417 (IQR 0.1344)  PSNR 16.1  MSE 1595
+    hybrid        n=5  shapes 50  SSIM 0.7314 (IQR 0.07974)  PSNR 18.53  MSE 912.1
+  128px  budget 250
+    uniform       n=5  shapes 242  SSIM 0.7252 (IQR 0.1365)  PSNR 20.72  MSE 550.4
+    adaptive      n=5  shapes 250  SSIM 0.7369 (IQR 0.23)  PSNR 19.78  MSE 684.4
+    edge-aware    n=5  shapes 250  SSIM 0.7609 (IQR 0.1208)  PSNR 19.92  MSE 662.4
+    hybrid        n=5  shapes 250  SSIM 0.7334 (IQR 0.259)  PSNR 19.83  MSE 676.8
+
+Runtime: median total_ms across images, same collapse of repeats.
+  64px  budget 50
+    uniform       n=5  preprocess 6.328  reconstruct 3.32  render 0.8691  total 179.5 ms (IQR 18.44)
+    adaptive      n=5  preprocess 6.069  reconstruct 27.55  render 0.6511  total 203.8 ms (IQR 6.03)
+    edge-aware    n=5  preprocess 92.12  reconstruct 73.48  render 1.157  total 318.2 ms (IQR 32.36)
+    hybrid        n=5  preprocess 100.7  reconstruct 93.21  render 0.6667  total 378.8 ms (IQR 32.47)
+  64px  budget 250
+    uniform       n=5  preprocess 5.969  reconstruct 14.79  render 0.9044  total 189.4 ms (IQR 16.08)
+    adaptive      n=5  preprocess 6.48  reconstruct 94.25  render 1.395  total 282.1 ms (IQR 7.877)
+    edge-aware    n=5  preprocess 89.75  reconstruct 110.9  render 1.053  total 365.5 ms (IQR 42.17)
+    hybrid        n=5  preprocess 101.6  reconstruct 220.6  render 1.237  total 521 ms (IQR 5.985)
+  128px  budget 50
+    uniform       n=5  preprocess 25.23  reconstruct 3.096  render 3.248  total 706.5 ms (IQR 36.12)
+    adaptive      n=5  preprocess 25.87  reconstruct 28.35  render 1.847  total 756.7 ms (IQR 3.23)
+    edge-aware    n=5  preprocess 361.1  reconstruct 292.2  render 3.801  total 1310 ms (IQR 49.51)
+    hybrid        n=5  preprocess 417.4  reconstruct 164.2  render 1.825  total 1283 ms (IQR 31.55)
+  128px  budget 250
+    uniform       n=5  preprocess 27.2  reconstruct 15.79  render 3.26  total 745.6 ms (IQR 53.71)
+    adaptive      n=5  preprocess 25.44  reconstruct 132.2  render 2.955  total 846.4 ms (IQR 22.83)
+    edge-aware    n=5  preprocess 357.9  reconstruct 417.6  render 3.744  total 1402 ms (IQR 115.6)
+    hybrid        n=5  preprocess 420  reconstruct 401.8  render 2.697  total 1494 ms (IQR 147.9)
+
+Ablation tuning uses the median per-image SSIM difference from lambda 0, alpha 0, then the lower median time. selected marks that development winner.
+Ablation: SSIM and total time minus the unweighted baseline (lambda 0, alpha 0).
+Positive SSIM difference means that variant scored higher on that image.
+  development  architecture   lambda=0.0,alpha=0.0     dSSIM 0  dms 0  selected 1
+  development  architecture   lambda=0.0,alpha=1.0     dSSIM 0  dms 533.453  selected 0
+  development  architecture   lambda=1.0,alpha=0.0     dSSIM -0.004290967861  dms 405.3396001  selected 0
+  development  architecture   lambda=1.0,alpha=1.0     dSSIM -0.004290967861  dms 513.2376  selected 0
+  development  landscape      lambda=0.0,alpha=0.0     dSSIM 0  dms 0  selected 1
+  development  landscape      lambda=0.0,alpha=1.0     dSSIM 0  dms 513.9843  selected 0
+  development  landscape      lambda=1.0,alpha=0.0     dSSIM -0.004669513833  dms 428.2991  selected 0
+  development  landscape      lambda=1.0,alpha=1.0     dSSIM -0.00211635273  dms 499.5054  selected 0
+  development  portrait       lambda=0.0,alpha=0.0     dSSIM 0  dms 0  selected 1
+  development  portrait       lambda=0.0,alpha=1.0     dSSIM 0  dms 491.8283999  selected 0
+  development  portrait       lambda=1.0,alpha=0.0     dSSIM 2.93825703e-05  dms 412.0124  selected 0
+  development  portrait       lambda=1.0,alpha=1.0     dSSIM 0.0001294956575  dms 516.465  selected 0
+  test         illustration   lambda=0.0,alpha=0.0     dSSIM 0  dms 0  selected 1
+  test         illustration   lambda=1.0,alpha=1.0     dSSIM -0.0006547986977  dms 567.9814  selected 0
+  test         texture        lambda=0.0,alpha=0.0     dSSIM 0  dms 0  selected 1
+  test         texture        lambda=1.0,alpha=1.0     dSSIM -0.01176754962  dms 550.0417  selected 0
+  Not applicable. Square and rectangle splits are not mixed, so gain is not rescaled across families.

@@ -1,0 +1,23 @@
+{
+  "rule": "Low and high SSIM are the development images at the smallest budget and largest resolution in this config, ranked by adaptive SSIM. The hybrid gap image is the development image where hybrid SSIM minus adaptive SSIM is smallest. The rule is fixed; the images are not hand-picked.",
+  "resolution": 128,
+  "budget": 50,
+  "low_ssim": {
+    "image_id": "architecture",
+    "algorithm": "adaptive",
+    "ssim": 0.6877612086114478,
+    "actual_shapes": 50
+  },
+  "high_ssim": {
+    "image_id": "landscape",
+    "algorithm": "adaptive",
+    "ssim": 0.8838357083359284,
+    "actual_shapes": 50
+  },
+  "hybrid_gap": {
+    "image_id": "architecture",
+    "ssim_minus_adaptive": -0.0042909678606641855,
+    "adaptive_ssim": 0.6877612086114478,
+    "hybrid_ssim": 0.6834702407507837
+  }
+}

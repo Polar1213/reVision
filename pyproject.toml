@@ -17,6 +17,7 @@ dependencies = [
 dev = [
     "pytest>=8",
     "ruff>=0.17",
+    "matplotlib>=3.8",
 ]
 
 [tool.setuptools]

@@ -1,0 +1,57 @@
+[
+  {
+    "image_id": "portrait",
+    "category": "portrait",
+    "split": "development",
+    "seed": 1,
+    "sha256": "3345903bbdff5f9adbdae2c4ad45f0273c0ec66fcd720463f27d14819dcfad40",
+    "width": 256,
+    "height": 256,
+    "license": "synthetic; generated in this repository; no third-party image",
+    "source": "benchmarks/datasets.py"
+  },
+  {
+    "image_id": "landscape",
+    "category": "landscape",
+    "split": "development",
+    "seed": 2,
+    "sha256": "d3bb5bb7fb00e71a60d65d96cb0345d7645ab8c3ebb181e793547b08471c234b",
+    "width": 256,
+    "height": 256,
+    "license": "synthetic; generated in this repository; no third-party image",
+    "source": "benchmarks/datasets.py"
+  },
+  {
+    "image_id": "architecture",
+    "category": "architecture",
+    "split": "development",
+    "seed": 3,
+    "sha256": "35b5b91c9103cc582948b574ce93d31c814a0abc068f79c4d0a2b47c53c44f38",
+    "width": 256,
+    "height": 256,
+    "license": "synthetic; generated in this repository; no third-party image",
+    "source": "benchmarks/datasets.py"
+  },
+  {
+    "image_id": "illustration",
+    "category": "illustration",
+    "split": "test",
+    "seed": 4,
+    "sha256": "8b0fc535f3ea47650f411b34d6fad47f7f5527a7df4450dc508f51f2aaff8e88",
+    "width": 256,
+    "height": 256,
+    "license": "synthetic; generated in this repository; no third-party image",
+    "source": "benchmarks/datasets.py"
+  },
+  {
+    "image_id": "texture",
+    "category": "texture",
+    "split": "test",
+    "seed": 5,
+    "sha256": "21c050522423702f62291e978a4cdd208429842514b83fc6731b07ffa5f77498",
+    "width": 256,
+    "height": 256,
+    "license": "synthetic; generated in this repository; no third-party image",
+    "source": "benchmarks/datasets.py"
+  }
+]
