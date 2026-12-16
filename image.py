@@ -15,13 +15,13 @@ from algorithm import (
     sobelHorizontal,
     sobelVertical,
 )
-from metrics import accuracyFromMSE, calculateRegionSSE, mseMax
+from metrics import calculateRegionSSE, mseMax, normalizedMseScore
 from renderer import fillRegion
 
 __all__ = [
     "PixImage",
     "Region",
-    "accuracyFromMSE",
+    "normalizedMseScore",
     "applyConvolution",
     "averageColor",
     "calculateEntropy",

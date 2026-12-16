@@ -360,6 +360,13 @@ def checkInvalidInput():
     except ValueError:
         pass
 
+def _qualityMetrics(metrics):
+    return {
+        key: value
+        for key, value in metrics.items()
+        if key not in ("seconds", "peakBytes")
+    }
+
 def checkTies():
     block = [[(0, 0, 0), (20, 0, 0)], [(0, 0, 15), (40, 0, 0)]]
     pix = []
@@ -382,7 +389,7 @@ def checkTies():
     first = reconstruct(image, ReconstructionConfig(50, "recursive", "square", 1, 1))
     second = reconstruct(image, ReconstructionConfig(50, "recursive", "square", 1, 1))
     assert samePixels(first.image, second.image)
-    assert first.metrics == second.metrics
+    assert _qualityMetrics(first.metrics) == _qualityMetrics(second.metrics)
 
 def checkEndToEnd():
     image = variedImage(6, 5, 8)
@@ -395,8 +402,16 @@ def checkEndToEnd():
             assert result.image.height == image.height
             assert result.metrics["count"] == len(result.primitives)
             assert result.metrics["count"] <= 50
-            assert 0 <= result.metrics["accuracy"] <= 100
+            assert result.metrics["normalizedMseScore"] == (
+                100.0 * (1.0 - result.metrics["mse"] / (255 ** 2))
+            )
             assert result.metrics["sse"] >= 0
+            assert result.metrics["psnr"] >= 0
+            ssim = result.metrics["ssim"]
+            assert ssim is None or -1.0 <= ssim <= 1.0
+            assert result.metrics["shapeEfficiency"] > 0
+            assert result.metrics["seconds"] >= 0
+            assert result.metrics["peakBytes"] > 0
             if method == "intelligent":
                 painted = renderFloodRegions(image, result.primitives)
             elif method == "recursive":
