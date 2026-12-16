@@ -62,9 +62,12 @@ class UniformGridSession:
         end = min(len(self.cells), self.nextIndex + self.cellsPerStep)
         while self.nextIndex < end:
             region = self.cells[self.nextIndex]
-            color, sse = regionAverageAndSSE(
-                self.image.pix, region.x0, region.y0, region.x1, region.y1
-            )
+            if region.width() <= 0 or region.height() <= 0:
+                color, sse = (0, 0, 0), 0.0
+            else:
+                color, sse = regionAverageAndSSE(
+                    self.image, region.x0, region.y0, region.x1, region.y1
+                )
             self.lastColor = color
             self.lastSSE = sse
             self.totalSSE += sse

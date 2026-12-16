@@ -609,7 +609,7 @@ def _analysisBlocks(image):
             region = Region(x0, y0, x1, y1)
             entropy = calculateEntropy(image, region)
             entropyLevel = int(round(255 * min(1.0, entropy / entropyCap)))
-            color, sse = regionAverageAndSSE(image.pix, x0, y0, x1, y1)
+            color, sse = regionAverageAndSSE(image, x0, y0, x1, y1)
             pixels = (x1 - x0) * (y1 - y0)
             normSSE = 0.0 if pixels == 0 else min(1.0, sse / (pixels * ssePerPixelMax))
             sseLevel = int(round(255 * normSSE))
