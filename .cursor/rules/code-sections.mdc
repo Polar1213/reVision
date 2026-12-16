@@ -1,26 +1,21 @@
 ---
-description: Put new reVision.py code in the existing section that owns that concern
+description: Put new reVision code in the file that already owns that concern
 alwaysApply: true
 ---
 
 # Where new code goes
 
-`reVision.py` is grouped by section banners. Add each new constant, function, class, or method inside the section that already owns that job. Do not append it at the bottom or leave it in whichever section you were editing.
+The app is one project. Add a file only when it has real code. Do not create an empty module for a job that does not exist yet.
 
-| Code | Section |
+| Code | File |
 | --- | --- |
-| Colors, sizes, budgets, engine names | Constants |
-| `PixImage`, `Region`, average color, SSE, accuracy | Shared image and region primitives |
-| File dialog, crop compositing, hit testing | UI helpers |
-| Layout, buttons, resize, process controls, budget input | `ReVisionModel`, under the matching `# --- ` group |
-| `onMousePress`, `onKeyPress`, `onStep`, and other events | Input handlers (lifecycle, mouse, or keyboard) |
-| `drawButton`, sliders, shape and engine controls | Drawing — buttons and main controls |
-| Logo and hex mark | Drawing — logo |
-| Panels, accuracy label, `redrawMain` / `redrawResize` / `redrawProcess` | Drawing — panels and screens |
-| Grid sizing, uniform fill, `UniformGridSession` | Uniform grid reconstruction |
-| Quadtree, split gain, `AdaptiveSplitSession` | Recursive reconstruction |
-| Edge tracing for Intelligent Reconstruction | Intelligent reconstruction |
-| Choosing which process session to build | Process session dispatch |
-| Window size and `runApp` | App launch, which stays last |
+| Colors, sizes, budgets, engine names | `constants.py` |
+| `PixImage`, `Region`, average color, SSE, entropy, accuracy | `image.py` |
+| Grid sizing, uniform fill, `UniformGridSession` | `uniform.py` |
+| Quadtree, split gain, `AdaptiveSplitSession` | `recursive.py` |
+| Flood fill, edge contrast, intelligent process animation | `intelligent.py` |
+| Hit testing, upload, layout, drawing | `interface.py` |
+| `ReVisionModel` and which process session to build | `model.py` |
+| `onMousePress`, `onKeyPress`, `onStep`, and `runApp` | `reVision.py`, which stays the entry point |
 
-A change that spans two jobs is split across those sections. A new screen or engine gets its own banner in this same order, not a block pasted at the end of the file.
+A change that spans two jobs is split across those files. Screen colors that depend on CMU Graphics live in `interface.py`.
