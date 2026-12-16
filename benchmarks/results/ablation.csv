@@ -1,0 +1,18 @@
+image_id,split,width,height,requested_budget,variant,edge_lambda,entropy_alpha,ssim,ssim_minus_baseline,total_ms,total_ms_minus_baseline,selected,note
+architecture,development,128,128,50,"lambda=0.0,alpha=0.0",0,0,0.6877612086,0,760.2347,0,1,
+architecture,development,128,128,50,"lambda=0.0,alpha=1.0",0,1,0.6877612086,0,1293.6877,533.453,0,
+architecture,development,128,128,50,"lambda=1.0,alpha=0.0",1,0,0.6834702408,-0.004290967861,1165.5743,405.3396001,0,
+architecture,development,128,128,50,"lambda=1.0,alpha=1.0",1,1,0.6834702408,-0.004290967861,1273.4723,513.2376,0,
+landscape,development,128,128,50,"lambda=0.0,alpha=0.0",0,0,0.8838357083,0,725.4616,0,1,
+landscape,development,128,128,50,"lambda=0.0,alpha=1.0",0,1,0.8838357083,0,1239.4459,513.9843,0,
+landscape,development,128,128,50,"lambda=1.0,alpha=0.0",1,0,0.8791661945,-0.004669513833,1153.7607,428.2991,0,
+landscape,development,128,128,50,"lambda=1.0,alpha=1.0",1,1,0.8817193556,-0.00211635273,1224.967,499.5054,0,
+portrait,development,128,128,50,"lambda=0.0,alpha=0.0",0,0,0.7313180106,0,723.7131,0,1,
+portrait,development,128,128,50,"lambda=0.0,alpha=1.0",0,1,0.7313180106,0,1215.5415,491.8283999,0,
+portrait,development,128,128,50,"lambda=1.0,alpha=0.0",1,0,0.7313473931,2.93825703e-05,1135.7255,412.0124,0,
+portrait,development,128,128,50,"lambda=1.0,alpha=1.0",1,1,0.7314475062,0.0001294956575,1240.1781,516.465,0,
+illustration,test,128,128,50,"lambda=0.0,alpha=0.0",0,0,0.7638627802,0,731.0131,0,1,
+illustration,test,128,128,50,"lambda=1.0,alpha=1.0",1,1,0.7632079815,-0.0006547986977,1298.9945,567.9814,0,
+texture,test,128,128,50,"lambda=0.0,alpha=0.0",0,0,0.0613864619,0,781.9816,0,1,
+texture,test,128,128,50,"lambda=1.0,alpha=1.0",1,1,0.04961891228,-0.01176754962,1332.0233,550.0417,0,
+,,,,,shape-normalization,,,,,,,0,"Not applicable. Square and rectangle splits are not mixed, so gain is not rescaled across families."

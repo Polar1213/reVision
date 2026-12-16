@@ -17,6 +17,7 @@ dependencies = [
 dev = [
     "pytest>=8",
     "ruff>=0.17",
+    "matplotlib>=3.8",
 ]
 
 [tool.setuptools]
@@ -41,6 +42,7 @@ py-modules = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.ruff]
 target-version = "py312"

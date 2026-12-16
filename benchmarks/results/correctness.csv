@@ -1,0 +1,3 @@
+image_id,width,height,rectangles,max_abs_mean,max_abs_sse,preprocess_ms,scan_query_ms,integral_query_ms,speedup,percent_reduction
+architecture,64,64,203,0,0,6.057900027,72.31040002,12.25749997,5.899278009,83.04877311
+architecture,128,128,203,0,0,23.50970003,214.8131,10.53510001,20.39022884,95.09569016

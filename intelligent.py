@@ -271,7 +271,8 @@ def _fitRegionsToBudget(image, regions, budget, shapeType):
     regions.sort(key=lambda region: len(region["pixels"]), reverse=True)
     return regions
 
-def buildFloodFill(image, edgeStrength=None, budget=budgetDefault, shapeType=shapeSquare):
+def buildFloodFill(image, edgeStrength=None, budget=budgetDefault, shapeType=shapeSquare,
+                    render=True):
     if edgeStrength is None:
         edgeStrength = edgeStrengthForIntelligent(image)
     peak = max((max(row) for row in edgeStrength), default=0)
@@ -284,10 +285,13 @@ def buildFloodFill(image, edgeStrength=None, budget=budgetDefault, shapeType=sha
         walls = _edgeWallMask(edgeStrength, peak * edgeTraceThreshold)
     regions = _floodFillRegions(image, walls)
     regions = _fitRegionsToBudget(image, regions, budget, shapeType)
-    from renderer import renderFloodRegions
+    rendered = None
+    if render:
+        from renderer import renderFloodRegions
+        rendered = renderFloodRegions(image, regions)
     return {
         "regions": regions,
-        "image": renderFloodRegions(image, regions),
+        "image": rendered,
     }
 
 def intelligentReconstruct(image, budget, shapeType=shapeSquare):

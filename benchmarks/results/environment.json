@@ -1,0 +1,32 @@
+{
+  "python": "3.14.7",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "AMD64 Family 26 Model 36 Stepping 0, AuthenticAMD",
+  "cpu_count": 24,
+  "packages": {
+    "numpy": "2.5.5",
+    "pillow": "13.0.0",
+    "scikit-image": "0.26.0",
+    "matplotlib": "3.11.2"
+  },
+  "commit": "25f4190e79fb7c6d0756ef1ee74bd913746067b8",
+  "seed": 15,
+  "config_id": "default",
+  "shape_family": "rectangle",
+  "repetitions": 3,
+  "warmup": 1,
+  "resolutions": [
+    64,
+    128
+  ],
+  "budgets": [
+    50,
+    250
+  ],
+  "canonical_size": 256,
+  "resize": "Lanczos resample of the full canonical image; no crop",
+  "timing": "perf_counter milliseconds",
+  "memory": "tracemalloc peak bytes / 1048576 during preprocess, reconstruct, or render; not process RSS",
+  "total_ms": "preprocess + reconstruct + render + rendered-metric evaluation; CSV writes excluded",
+  "aggregation": "Repeats are collapsed with the median inside each image. Tables then summarize across images. Budgets are not treated as extra images."
+}
