@@ -7,7 +7,7 @@ from cmu_graphics import CMUImage, drawImage, drawLabel, drawLine, drawRect, rgb
 
 from constants import (
     MARGIN,
-    accuracyArea,
+    metricArea,
     buttonArea,
     colorLetterbox,
     controlsArea,
@@ -26,7 +26,8 @@ from constants import (
     shapeRectangle,
     shapeSquare,
 )
-from image import PixImage, accuracyFromMSE
+from image import PixImage
+from metrics import calculateRegionSSE, normalizedMseScore
 from intelligent import edgeTraceThreshold
 from recursive import QuadTreeNode
 
@@ -165,9 +166,7 @@ def confirmResizeSession(self):
     self.reconstructionDisplay = None
     self.reconGridCols = 0
     self.reconGridRows = 0
-    self.reconSSE = 0
-    self.reconMSE = 0.0
-    self.reconAccuracy = None
+    self.reconMetrics = None
 
     self.pendingPath = None
     self.pendingPil = None
@@ -199,7 +198,7 @@ def designWindowSize():
     width = MARGIN * 2 + panelSize * 2 + panelGap
     mainHeight = (
         MARGIN * 2 + headerHeight + labelHeight
-        + panelSize + accuracyArea + buttonArea + controlsArea
+        + panelSize + metricArea + buttonArea + controlsArea
     )
     processHeight = (
         MARGIN * 2 + headerHeight + labelHeight
@@ -315,7 +314,7 @@ def buildInterfaceLayout(self, windowWidth, windowHeight):
     self.reconPanelLeft = MARGIN + panelSize + panelGap
     self.reconPanelTop = MARGIN + headerHeight + labelHeight
 
-    buttonTop = self.originalPanelTop + panelSize + accuracyArea
+    buttonTop = self.originalPanelTop + panelSize + metricArea
     self.uploadButton = {
         "left": MARGIN,
         "top": buttonTop,
@@ -639,15 +638,29 @@ def drawImagePanel(left, top, size, title, displayImage):
     if displayImage is not None:
         drawImage(displayImage, left, top, width=size, height=size)
 
+def _psnrText(psnr):
+    if math.isinf(psnr):
+        return "inf"
+    return f"{psnr:.2f} dB"
+
+def _ssimText(ssim):
+    if ssim is None:
+        return "n/a"
+    return f"{ssim:.3f}"
+
 def drawReconstructionAccuracy(m):
-    if m.reconstruction is None or m.reconAccuracy is None:
+    metrics = m.reconMetrics
+    if m.reconstruction is None or metrics is None:
         return
-    drawLabel(
-        f"Reconstruction Accuracy {m.reconAccuracy:.1f}%",
-        m.reconPanelLeft + m.panelSize / 2,
-        m.reconPanelTop + m.panelSize + 16,
-        size=14, bold=True, fill=colorText,
+    lines = (
+        f"Normalized MSE score {metrics['normalizedMseScore']:.1f}%",
+        f"PSNR {_psnrText(metrics['psnr'])}",
+        f"SSIM {_ssimText(metrics['ssim'])}",
     )
+    x = m.reconPanelLeft + m.panelSize / 2
+    y = m.reconPanelTop + m.panelSize + 14
+    for index, line in enumerate(lines):
+        drawLabel(line, x, y + index * 20, size=13, bold=index == 0, fill=colorText)
 
 def redrawMain(app):
     m = app.model
@@ -688,11 +701,12 @@ def redrawResize(app):
               m.resizeButtons["Confirm"]["top"] + 48,
               size=12, fill=colorText)
 
-def accuracyValue(sse, pixels):
-    if pixels <= 0:
-        return "--"
-    mse = sse / (3 * pixels)
-    return f"{accuracyFromMSE(mse):.1f}%"
+def renderedMseScore(session):
+    working = session.renderWorking()
+    _sse, mse = calculateRegionSSE(
+        session.image, working, 0, 0, session.image.width, session.image.height
+    )
+    return f"{normalizedMseScore(mse):.1f}%"
 
 def processMathEntries(m):
     session = m.processSession
@@ -701,27 +715,25 @@ def processMathEntries(m):
             ("line", "Upload an image to see how it is rebuilt."),
         ]
     if session.engine == engineUniform:
-        accuracy = "--"
-        if session.filledPixels > 0:
-            accuracy = accuracyValue(session.totalSSE, session.filledPixels)
         return [
             ("line", "Each cell becomes its average color."),
             ("line", "average = sum(R, G, B) / pixel count"),
             ("line", "SSE = sum (pixel - average)^2"),
+            ("line", "score = 100 * (1 - MSE / 255^2)"),
             ("row", "Grid", f"{session.cols} x {session.rows}"),
-            ("row", "Accuracy", accuracy),
+            ("row", "MSE score", renderedMseScore(session)),
         ]
     if session.engine == engineRecursive:
         progress = session.progress
-        pixels = session.image.width * session.image.height
         return [
             ("line", "The biggest error drop is split next."),
             ("line", "gain = parent SSE - child SSE"),
             ("line", "priority = gain / added shapes"),
             ("line", "square adds 3, rectangle adds 1"),
+            ("line", "score = 100 * (1 - MSE / 255^2)"),
             ("row", "Leaves", f"{progress.leafCount} / {progress.budget}"),
             ("row", "Gain", f"{progress.gain:,}"),
-            ("row", "Accuracy", accuracyValue(progress.totalSSE, pixels)),
+            ("row", "MSE score", renderedMseScore(session)),
         ]
     if session.stage == "grey":
         return [

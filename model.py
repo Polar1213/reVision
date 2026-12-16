@@ -17,7 +17,7 @@ from constants import (
     shapeSquare,
     shapeTypes,
 )
-from image import accuracyFromMSE, calculateRegionSSE
+from metrics import evaluate, measureRun
 from intelligent import IntelligentProcessSession, intelligentReconstruct
 from interface import (
     beginResizeSession,
@@ -66,9 +66,7 @@ class ReVisionModel:
         self.reconstructionDisplay = None
         self.reconGridCols = 0
         self.reconGridRows = 0
-        self.reconSSE = 0
-        self.reconMSE = 0.0
-        self.reconAccuracy = None
+        self.reconMetrics = None
 
         self.processState = processReady
         self.processSession = None
@@ -226,14 +224,7 @@ class ReVisionModel:
     def _applyReconstructionResult(self, result):
         self.reconstruction = result
         self.reconstructionDisplay = CMUImage(result.toPil())
-        self.reconSSE, self.reconMSE = calculateRegionSSE(
-            self.originalImage,
-            result,
-            0, 0,
-            self.originalImage.width,
-            self.originalImage.height,
-        )
-        self.reconAccuracy = accuracyFromMSE(self.reconMSE)
+        self.reconMetrics = evaluate(self.originalImage, result)
 
     def runUniformGridReconstruction(self):
         if self.originalImage is None:
@@ -272,12 +263,17 @@ class ReVisionModel:
         self._applyReconstructionResult(result)
 
     def runReconstruction(self):
-        if self.reconEngine == engineUniform:
-            self.runUniformGridReconstruction()
-        elif self.reconEngine == engineIntelligent:
-            self.runIntelligentReconstruction()
-        else:
-            self.runAdaptiveQuadtreeReconstruction()
+        def run():
+            if self.reconEngine == engineUniform:
+                self.runUniformGridReconstruction()
+            elif self.reconEngine == engineIntelligent:
+                self.runIntelligentReconstruction()
+            else:
+                self.runAdaptiveQuadtreeReconstruction()
+
+        _ignored, usage = measureRun(run)
+        if self.reconMetrics is not None:
+            self.reconMetrics.update(usage)
 
 ReVisionModel.refreshPendingPreview = refreshPendingPreview
 ReVisionModel.fitPending = fitPending

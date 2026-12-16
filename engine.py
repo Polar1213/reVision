@@ -5,7 +5,7 @@ from algorithm import (
     gridRegions,
 )
 from configuration import ReconstructionConfig
-from metrics import compareImages
+from metrics import compareImages, measureRun, shapeEfficiency
 
 # =============================================================================
 # Reconstruction engine
@@ -55,9 +55,22 @@ def validateReconstruction(image, config):
         raise ValueError("config must be a reconstruction configuration")
     return validateImage(image)
 
-def _withCount(metrics, count):
+def _actualPrimitiveCount(primitives):
+    if not primitives:
+        raise ValueError("primitive count must be positive")
+    if "x0" in primitives[0]:
+        count = positiveShapeCount(primitives)
+        if count < 1:
+            raise ValueError("primitive count must be positive")
+        return count
+    return len(primitives)
+
+def _withCount(metrics, count, image, primitives):
     reported = dict(metrics)
     reported["count"] = count
+    reported["shapeEfficiency"] = shapeEfficiency(
+        image.height, image.width, _actualPrimitiveCount(primitives)
+    )
     return reported
 
 def _uniform(image, budget, shape, snapshots):
@@ -83,7 +96,7 @@ def _uniform(image, budget, shape, snapshots):
         frames = [session.renderWorking()]
         while session.stepOnce():
             frames.append(session.renderWorking())
-    metrics = _withCount(compareImages(image, result), len(primitives))
+    metrics = _withCount(compareImages(image, result), len(primitives), image, primitives)
     metrics["cols"] = cols
     metrics["rows"] = rows
     return Reconstruction(primitives, result, metrics, frames)
@@ -122,7 +135,9 @@ def _recursive(image, budget, shape, snapshots, minWidth=1, minHeight=1,
             "color": leaf.averageColor,
             "sse": leaf.sse,
         })
-    metrics = _withCount(compareImages(image, result), session.leafCount)
+    metrics = _withCount(
+        compareImages(image, result), session.leafCount, image, primitives
+    )
     return Reconstruction(primitives, result, metrics, frames)
 
 def _intelligent(image, budget, shape, snapshots):
@@ -131,12 +146,11 @@ def _intelligent(image, budget, shape, snapshots):
     result = built["image"]
     primitives = built["regions"]
     frames = [result] if snapshots else None
-    metrics = _withCount(compareImages(image, result), len(primitives))
+    metrics = _withCount(compareImages(image, result), len(primitives), image, primitives)
     return Reconstruction(primitives, result, metrics, frames)
 
-def reconstruct(image, config, snapshots=False):
+def _runMethod(image, config, snapshots):
     from constants import engineIntelligent, engineRecursive, engineUniform
-    validateReconstruction(image, config)
     budget = config.shapeBudget
     shape = config.shapeFamily
     if config.method == engineUniform:
@@ -152,6 +166,12 @@ def reconstruct(image, config, snapshots=False):
     raise ValueError(
         f"method must be one of: {engineUniform}, {engineRecursive}, {engineIntelligent}"
     )
+
+def reconstruct(image, config, snapshots=False):
+    validateReconstruction(image, config)
+    result, usage = measureRun(lambda: _runMethod(image, config, snapshots))
+    result.metrics.update(usage)
+    return result
 
 def compareUniformAndAdaptive(image, shape, budget, minWidth=1, minHeight=1):
     uniform = _uniform(image, budget, shape, snapshots=False)

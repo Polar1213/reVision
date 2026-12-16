@@ -30,9 +30,21 @@ ruff check .
 pytest
 ```
 
-`pip install -e ".[dev]"` installs the package, NumPy, Pillow, pytest, and ruff. The same commands run in GitHub Actions on Python 3.12, 3.13, and 3.14.
+`pip install -e ".[dev]"` installs the package, NumPy, Pillow, scikit-image, pytest, and ruff. The same commands run in GitHub Actions on Python 3.12, 3.13, and 3.14.
 
 Launching the window with `python reVision.py` still needs the CMU Graphics folder next to this project. The tests do not.
+
+## Rendered metrics
+
+Final scores compare the original with the painted image. Split decisions still use the continuous region SSE, before the color is rounded to an integer.
+
+SSE is the sum of squared channel differences. MSE divides that sum by height, width, and 3. PSNR is `10 log10(255^2 / MSE)` for 8-bit RGB. Matching images have infinite PSNR; JSON export writes that as `null`. SSIM uses scikit-image with `data_range=255` and a window of 7. If a side is shorter than 7, the window is the largest odd size that fits and is at least 3. A side shorter than 3 leaves SSIM as `null`. The old percentage is kept as the normalized MSE score, `100 * (1 - MSE / 255^2)`. It is not classification accuracy.
+
+Edge preservation is the cosine similarity of the Sobel magnitude maps. If both maps are all zero, the score is 1. If only one is all zero, the score is 0. Two flat colors of different brightness therefore score 1, because neither has an edge direction.
+
+Shape efficiency is `height * width / actual primitive count`: pixels per shape, not a compression ratio. Rectangular modes count cells with positive area, so an empty grid cell is left out. Flood-fill regions are counted one each.
+
+`seconds` is wall-clock time from `perf_counter` for that reconstruction call, including the rendered-metric pass. `peakBytes` is the tracemalloc peak during the same call. It is Python allocation, not the operating-system resident set. Those two values change from run to run.
 
 ## Behavior
 
