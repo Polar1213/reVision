@@ -1,10 +1,45 @@
-import math
 from typing import Any
 
 from PIL import Image
 
+from algorithm import (
+    Region,
+    applyConvolution,
+    averageColor,
+    calculateEntropy,
+    checkedRegion,
+    entropyBins,
+    regionAverageAndSSE,
+    rgbToGreyscale,
+    sobelEdgeStrength,
+    sobelHorizontal,
+    sobelVertical,
+)
+from metrics import accuracyFromMSE, calculateRegionSSE, mseMax
+from renderer import fillRegion
+
+__all__ = [
+    "PixImage",
+    "Region",
+    "accuracyFromMSE",
+    "applyConvolution",
+    "averageColor",
+    "calculateEntropy",
+    "calculateRegionSSE",
+    "checkedRegion",
+    "entropyBins",
+    "fillRegion",
+    "mseMax",
+    "regionAverageAndSSE",
+    "rgbToGreyscale",
+    "rgbUint8FromPil",
+    "sobelEdgeStrength",
+    "sobelHorizontal",
+    "sobelVertical",
+]
+
 # =============================================================================
-# Shared image and region primitives - assisted by Cursor/Grok
+# Shared image and region primitives
 # =============================================================================
 
 class PixImage:
@@ -43,167 +78,198 @@ class PixImage:
                 pixels[col, row] = self.pix[row][col]
         return image
 
-def rgbToGreyscale(image):
-    greyPix = []
-    for row in range(image.height):
-        greyRow = []
-        for col in range(image.width):
-            r, g, b = image.getPixel(row, col)
-            y = int(round(0.299 * r + 0.587 * g + 0.114 * b))
-            y = max(0, min(255, y))
-            greyRow.append((y, y, y))
-        greyPix.append(greyRow)
-    return PixImage(image.width, image.height, greyPix)
+# -----------------------------------------------------------------------------
+# RGB uint8 conversion
+# Output pixels are RGB uint8, stored as pix[row][column].
+# Mode L copies its channel. Mode 1 uses 0 for black and 255 for white.
+# An L or 1 transparency value marks that one grey sample as transparent.
+# Alpha blends that color over rgbBackground with integer arithmetic.
+# Modes other than 1, L, LA, P, RGB, and RGBA are rejected.
+# -----------------------------------------------------------------------------
 
-sobelVertical = (
-    (-1, 0, 1),
-    (-2, 0, 2),
-    (-1, 0, 1),
-)
-sobelHorizontal = (
-    (-1, -2, -1),
-    (0, 0, 0),
-    (1, 2, 1),
-)
+rgbBackground = (255, 255, 255)
 
-def applyConvolution(image, kernel):
-    height = image.height
-    width = image.width
-    kernelRows = len(kernel)
-    kernelCols = len(kernel[0])
-    rowRadius = kernelRows // 2
-    colRadius = kernelCols // 2
+def _requireInteger(value, name):
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{name} must be an integer")
+    return value
 
-    response = [[0 for col in range(width)] for row in range(height)]
-    for row in range(rowRadius, height - rowRadius):
-        for col in range(colRadius, width - colRadius):
-            total = 0
-            for kernelRow in range(kernelRows):
-                sampleRow = row + kernelRow - rowRadius
-                greyRow = image.pix[sampleRow]
-                weights = kernel[kernelRow]
-                for kernelCol in range(kernelCols):
-                    sampleCol = col + kernelCol - colRadius
-                    grey = greyRow[sampleCol][0]
-                    total += grey * weights[kernelCol]
-            response[row][col] = total
-    return response
+def _requirePositiveInteger(value, name):
+    value = _requireInteger(value, name)
+    if value < 1:
+        raise ValueError(f"{name} must be at least 1")
+    return value
 
-def sobelEdgeStrength(image):
-    grey = rgbToGreyscale(image)
-    vertical = applyConvolution(grey, sobelVertical)
-    horizontal = applyConvolution(grey, sobelHorizontal)
+def _requireUint8(value, name):
+    value = _requireInteger(value, name)
+    if value < 0 or value > 255:
+        raise ValueError(f"{name} must be from 0 to 255")
+    return value
 
-    strength = []
-    for row in range(grey.height):
-        verticalRow = vertical[row]
-        horizontalRow = horizontal[row]
-        strength.append([
-            math.sqrt(verticalRow[col] ** 2 + horizontalRow[col] ** 2)
-            for col in range(grey.width)
-        ])
-    return strength
-
-def regionAverageAndSSE(pix, x0, y0, x1, y1):
-    totalR = totalG = totalB = 0
-    sumR2 = sumG2 = sumB2 = 0
-    count = 0
-    for y in range(y0, y1):
-        row = pix[y]
-        for x in range(x0, x1):
-            r, g, b = row[x]
-            totalR += r
-            totalG += g
-            totalB += b
-            sumR2 += r * r
-            sumG2 += g * g
-            sumB2 += b * b
-            count += 1
-
-    if count == 0:
-        return (0, 0, 0), 0
-
-    avgR = totalR // count
-    avgG = totalG // count
-    avgB = totalB // count
-    sse = (
-        sumR2 - 2 * avgR * totalR + count * avgR * avgR
-        + sumG2 - 2 * avgG * totalG + count * avgG * avgG
-        + sumB2 - 2 * avgB * totalB + count * avgB * avgB
+def _requireRgbColor(color):
+    if not isinstance(color, (tuple, list)) or len(color) != 3:
+        raise ValueError("background must be RGB uint8")
+    return (
+        _requireUint8(color[0], "red"),
+        _requireUint8(color[1], "green"),
+        _requireUint8(color[2], "blue"),
     )
-    return (avgR, avgG, avgB), sse
 
-def averageColor(image, x0, y0, x1, y1):
-    color, sse = regionAverageAndSSE(image.pix, x0, y0, x1, y1)
-    return color
+def _blendChannel(source, alpha, background):
+    return (source * alpha + background * (255 - alpha) + 127) // 255
 
-def fillRegion(image, x0, y0, x1, y1, color):
-    pix = image.pix
-    for y in range(y0, y1):
-        row = pix[y]
-        for x in range(x0, x1):
-            row[x] = color
+def _blendRgb(color, alpha, background):
+    if alpha >= 255:
+        return color
+    if alpha <= 0:
+        return background
+    return (
+        _blendChannel(color[0], alpha, background[0]),
+        _blendChannel(color[1], alpha, background[1]),
+        _blendChannel(color[2], alpha, background[2]),
+    )
 
-class Region:
-    def __init__(self, x0, y0, x1, y1):
-        self.x0 = x0
-        self.y0 = y0
-        self.x1 = x1
-        self.y1 = y1
+def checkedRgbUint8(width, height, pix):
+    width = _requirePositiveInteger(width, "width")
+    height = _requirePositiveInteger(height, "height")
+    if len(pix) != height:
+        raise ValueError("image height does not match its pixels")
+    rows = []
+    for row in pix:
+        if len(row) != width:
+            raise ValueError("image width does not match its pixels")
+        checked = []
+        for pixel in row:
+            if not isinstance(pixel, (tuple, list)) or len(pixel) != 3:
+                raise ValueError("pixel must be RGB uint8")
+            checked.append((
+                _requireUint8(pixel[0], "red"),
+                _requireUint8(pixel[1], "green"),
+                _requireUint8(pixel[2], "blue"),
+            ))
+        rows.append(checked)
+    return PixImage(width, height, rows)
 
-    def width(self):
-        return self.x1 - self.x0
+def _flatPixels(pilImage):
+    width, height = pilImage.size
+    flat = list(pilImage.getdata())
+    if len(flat) != width * height:
+        raise ValueError("image size does not match its pixels")
+    return width, height, flat
 
-    def height(self):
-        return self.y1 - self.y0
+def _rowsOf(width, height, pixels):
+    rows = []
+    index = 0
+    for row in range(height):
+        rows.append(pixels[index:index + width])
+        index += width
+    return checkedRgbUint8(width, height, rows)
 
-    def containsPixel(self, x, y):
-        return self.x0 <= x < self.x1 and self.y0 <= y < self.y1
+def _bitToUint8(sample, name):
+    bit = _requireInteger(sample, name)
+    if bit == 0:
+        return 0
+    if bit == 1 or bit == 255:
+        return 255
+    raise ValueError(f"{name} must be 0 or 1")
 
-entropyBins = 16
+def _greyTransparency(pilImage, mode):
+    transparency = pilImage.info.get("transparency")
+    if transparency is None:
+        return None
+    if mode == "1":
+        return _bitToUint8(transparency, "grayscale transparency")
+    return _requireUint8(transparency, "grayscale transparency")
 
-def calculateEntropy(image, region):
-    counts = [0] * entropyBins
-    total = 0
-    for y in range(region.y0, region.y1):
-        for x in range(region.x0, region.x1):
-            grey = image.luminance(y, x)
-            if grey < 0:
-                grey = 0
-            elif grey > 255:
-                grey = 255
-            counts[grey * entropyBins // 256] += 1
-            total += 1
+def _greyPixels(flat, transparency, background, mode):
+    pixels = []
+    for sample in flat:
+        if mode == "1":
+            grey = _bitToUint8(sample, "grayscale")
+        else:
+            grey = _requireUint8(sample, "grayscale")
+        color = (grey, grey, grey)
+        alpha = 0 if transparency is not None and grey == transparency else 255
+        pixels.append(_blendRgb(color, alpha, background))
+    return pixels
 
-    if total == 0:
-        return 0.0
+def _laPixels(flat, background):
+    pixels = []
+    for sample in flat:
+        if not isinstance(sample, tuple) or len(sample) != 2:
+            raise ValueError("LA pixel must be grey and alpha")
+        grey = _requireUint8(sample[0], "grayscale")
+        alpha = _requireUint8(sample[1], "alpha")
+        pixels.append(_blendRgb((grey, grey, grey), alpha, background))
+    return pixels
 
-    entropy = 0.0
-    for count in counts:
-        if count == 0:
-            continue
-        probability = count / total
-        entropy -= probability * math.log2(probability)
-    return entropy
+def _rgbPixels(flat, background, withAlpha):
+    pixels = []
+    channels = 4 if withAlpha else 3
+    for sample in flat:
+        if not isinstance(sample, tuple) or len(sample) != channels:
+            raise ValueError("pixel must be RGB uint8")
+        color = (
+            _requireUint8(sample[0], "red"),
+            _requireUint8(sample[1], "green"),
+            _requireUint8(sample[2], "blue"),
+        )
+        alpha = _requireUint8(sample[3], "alpha") if withAlpha else 255
+        pixels.append(_blendRgb(color, alpha, background))
+    return pixels
 
-def calculateRegionSSE(imageA, imageB, x0, y0, x1, y1):
-    sse = 0
-    count = 0
-    for y in range(y0, y1):
-        for x in range(x0, x1):
-            r1, g1, b1 = imageA.getPixel(y, x)
-            r2, g2, b2 = imageB.getPixel(y, x)
-            sse += (r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2
-            count += 1
+def _paletteColor(palette, index):
+    start = index * 3
+    if start + 2 >= len(palette):
+        raise ValueError("palette index is out of bounds")
+    return (
+        _requireUint8(palette[start], "red"),
+        _requireUint8(palette[start + 1], "green"),
+        _requireUint8(palette[start + 2], "blue"),
+    )
 
-    if count == 0:
-        return 0, 0.0
+def _paletteAlpha(pilImage, index):
+    transparency = pilImage.info.get("transparency")
+    if transparency is None:
+        return 255
+    if isinstance(transparency, (bytes, bytearray)):
+        if index >= len(transparency):
+            return 255
+        return _requireUint8(transparency[index], "alpha")
+    if isinstance(transparency, int) and not isinstance(transparency, bool):
+        return 0 if index == transparency else 255
+    raise ValueError("palette transparency must be an index or uint8 alphas")
 
-    mse = sse / (3 * count)
-    return sse, mse
+def _palettePixels(pilImage, flat, background):
+    palette = pilImage.getpalette()
+    if not palette:
+        raise ValueError("palette image has no palette")
+    pixels = []
+    for sample in flat:
+        index = _requireInteger(sample, "palette index")
+        if index < 0:
+            raise ValueError("palette index is out of bounds")
+        color = _paletteColor(palette, index)
+        alpha = _paletteAlpha(pilImage, index)
+        pixels.append(_blendRgb(color, alpha, background))
+    return pixels
 
-mseMax = 255 ** 2
-
-def accuracyFromMSE(mse):
-    accuracy = 100.0 * (1.0 - (mse / mseMax))
-    return max(0.0, min(100.0, accuracy))
+def rgbUint8FromPil(pilImage, background=rgbBackground):
+    background = _requireRgbColor(background)
+    mode = pilImage.mode
+    width, height, flat = _flatPixels(pilImage)
+    if mode in ("1", "L"):
+        pixels = _greyPixels(
+            flat, _greyTransparency(pilImage, mode), background, mode
+        )
+    elif mode == "LA":
+        pixels = _laPixels(flat, background)
+    elif mode == "RGB":
+        pixels = _rgbPixels(flat, background, withAlpha=False)
+    elif mode == "RGBA":
+        pixels = _rgbPixels(flat, background, withAlpha=True)
+    elif mode == "P":
+        pixels = _palettePixels(pilImage, flat, background)
+    else:
+        raise ValueError(f"mode {mode} has no conversion policy")
+    return _rowsOf(width, height, pixels)

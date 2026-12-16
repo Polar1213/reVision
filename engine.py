@@ -1,0 +1,140 @@
+from algorithm import (
+    averageColor,
+    checkedRegion,
+    collectLeaves,
+    gridRegions,
+)
+from configuration import ReconstructionConfig
+from metrics import compareImages
+
+# =============================================================================
+# Reconstruction engine
+# Validate the inputs, then run one method to primitives, a raster, and metrics.
+# =============================================================================
+
+class Reconstruction:
+    def __init__(self, primitives, image, metrics, snapshots):
+        self.primitives = primitives
+        self.image = image
+        self.metrics = metrics
+        self.snapshots = snapshots
+
+def _requireInteger(value, name):
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{name} must be an integer")
+    return value
+
+def _requireUint8(value, name):
+    value = _requireInteger(value, name)
+    if value < 0 or value > 255:
+        raise ValueError(f"{name} must be from 0 to 255")
+    return value
+
+def validateImage(image):
+    width = _requireInteger(image.width, "width")
+    height = _requireInteger(image.height, "height")
+    if width < 1 or height < 1:
+        raise ValueError("image must contain at least one pixel")
+    pix = image.pix
+    if len(pix) != height:
+        raise ValueError("image height does not match its pixels")
+    for row in pix:
+        if len(row) != width:
+            raise ValueError("image width does not match its pixels")
+        for pixel in row:
+            if not isinstance(pixel, (tuple, list)) or len(pixel) != 3:
+                raise ValueError("pixel must be RGB uint8")
+            _requireUint8(pixel[0], "red")
+            _requireUint8(pixel[1], "green")
+            _requireUint8(pixel[2], "blue")
+    checkedRegion(width, height, 0, 0, width, height)
+    return image
+
+def validateReconstruction(image, config):
+    if not isinstance(config, ReconstructionConfig):
+        raise ValueError("config must be a reconstruction configuration")
+    return validateImage(image)
+
+def _withCount(metrics, count):
+    reported = dict(metrics)
+    reported["count"] = count
+    return reported
+
+def _uniform(image, budget, shape, snapshots):
+    from renderer import renderFilledRegions
+    from uniform import UniformGridSession
+    cols, rows, regions = gridRegions(budget, shape, image.width, image.height)
+    colored = []
+    primitives = []
+    for region in regions:
+        color = averageColor(image, region.x0, region.y0, region.x1, region.y1)
+        colored.append((region, color))
+        primitives.append({
+            "x0": region.x0,
+            "y0": region.y0,
+            "x1": region.x1,
+            "y1": region.y1,
+            "color": color,
+        })
+    result = renderFilledRegions(image, colored, copySource=True)
+    frames = None
+    if snapshots:
+        session = UniformGridSession(image, budget, shape)
+        frames = [session.renderWorking()]
+        while session.stepOnce():
+            frames.append(session.renderWorking())
+    metrics = _withCount(compareImages(image, result), len(primitives))
+    metrics["cols"] = cols
+    metrics["rows"] = rows
+    return Reconstruction(primitives, result, metrics, frames)
+
+def _recursive(image, budget, shape, snapshots):
+    from renderer import renderQuadTreeLeaves
+    from session import SplitSession
+    session = SplitSession(image, budget, shape)
+    frames = None
+    if snapshots:
+        frames = [renderQuadTreeLeaves(image, session.root)]
+        while session.splitOnce():
+            frames.append(renderQuadTreeLeaves(image, session.root))
+    else:
+        while session.splitOnce():
+            pass
+    result = renderQuadTreeLeaves(image, session.root)
+    primitives = []
+    for leaf in collectLeaves(session.root):
+        region = leaf.region
+        primitives.append({
+            "x0": region.x0,
+            "y0": region.y0,
+            "x1": region.x1,
+            "y1": region.y1,
+            "color": leaf.averageColor,
+            "sse": leaf.sse,
+        })
+    metrics = _withCount(compareImages(image, result), session.leafCount)
+    return Reconstruction(primitives, result, metrics, frames)
+
+def _intelligent(image, budget, shape, snapshots):
+    from intelligent import buildFloodFill
+    built = buildFloodFill(image, budget=budget, shapeType=shape)
+    result = built["image"]
+    primitives = built["regions"]
+    frames = [result] if snapshots else None
+    metrics = _withCount(compareImages(image, result), len(primitives))
+    return Reconstruction(primitives, result, metrics, frames)
+
+def reconstruct(image, config, snapshots=False):
+    from constants import engineIntelligent, engineRecursive, engineUniform
+    validateReconstruction(image, config)
+    budget = config.shapeBudget
+    shape = config.shapeFamily
+    if config.method == engineUniform:
+        return _uniform(image, budget, shape, snapshots)
+    if config.method == engineRecursive:
+        return _recursive(image, budget, shape, snapshots)
+    if config.method == engineIntelligent:
+        return _intelligent(image, budget, shape, snapshots)
+    raise ValueError(
+        f"method must be one of: {engineUniform}, {engineRecursive}, {engineIntelligent}"
+    )

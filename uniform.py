@@ -1,78 +1,35 @@
 import math
 
+from algorithm import averageColor, gridRegions, regionAverageAndSSE
 from constants import (
     engineUniform,
     processGridSeconds,
     processStepsPerTick,
     shapeSquare,
 )
-from image import (
-    PixImage,
-    Region,
-    averageColor,
-    fillRegion,
-    regionAverageAndSSE,
-)
+from renderer import renderFilledRegions
 
 # =============================================================================
-# Uniform grid reconstruction - lightly assisted by Cursor/Grok
+# Uniform grid reconstruction
 # =============================================================================
-
-def gridDimensionsForBudget(budget, shapeType, width, height):
-    budget = max(1, budget)
-    if shapeType == shapeSquare:
-        n = int(budget ** 0.5)
-        while n > 1 and n * n > budget:
-            n -= 1
-        n = max(1, n)
-        return n, n
-
-    targetCellAspect = 2.0
-    rowColRatio = targetCellAspect * height / max(1, width)
-    cols = max(1, int((budget / max(rowColRatio, 0.01)) ** 0.5))
-    rows = max(1, int(round(cols * rowColRatio)))
-    while cols * rows > budget and cols > 1:
-        cols -= 1
-        rows = max(1, int(round(cols * rowColRatio)))
-    while cols * rows > budget and rows > 1:
-        rows -= 1
-    while (cols + 1) * rows <= budget:
-        cols += 1
-    while cols * (rows + 1) <= budget and (cols / max(1, rows + 1)) < targetCellAspect * 0.75:
-        break
-    return cols, rows
 
 def uniformGridReconstruct(image, budget, shapeType=shapeSquare):
     width = image.width
     height = image.height
-    cols, rows = gridDimensionsForBudget(budget, shapeType, width, height)
+    cols, rows, regions = gridRegions(budget, shapeType, width, height)
 
-    pix = [[image.getPixel(y, x) for x in range(width)] for y in range(height)]
-    result = PixImage(width, height, pix)
-
-    for row in range(rows):
-        y0 = (row * height) // rows
-        y1 = ((row + 1) * height) // rows
-        for col in range(cols):
-            x0 = (col * width) // cols
-            x1 = ((col + 1) * width) // cols
-            color = averageColor(image, x0, y0, x1, y1)
-            fillRegion(result, x0, y0, x1, y1, color)
-
-    return result, cols, rows
+    colored = []
+    for region in regions:
+        color = averageColor(image, region.x0, region.y0, region.x1, region.y1)
+        colored.append((region, color))
+    return renderFilledRegions(image, colored, copySource=True), cols, rows
 
 # -----------------------------------------------------------------------------
 # Uniform grid process animation
 # -----------------------------------------------------------------------------
 
 def renderCompletedRegions(image, completed):
-    width = image.width
-    height = image.height
-    pix = [[(0, 0, 0) for col in range(width)] for row in range(height)]
-    result = PixImage(width, height, pix)
-    for region, color in completed:
-        fillRegion(result, region.x0, region.y0, region.x1, region.y1, color)
-    return result
+    return renderFilledRegions(image, completed, copySource=False)
 
 class UniformGridSession:
     def __init__(self, image, budget, shapeType=shapeSquare):
@@ -81,17 +38,9 @@ class UniformGridSession:
         self.shapeType = shapeType
         self.engine = engineUniform
         width, height = image.width, image.height
-        self.cols, self.rows = gridDimensionsForBudget(
+        self.cols, self.rows, self.cells = gridRegions(
             budget, shapeType, width, height
         )
-        self.cells = []
-        for row in range(self.rows):
-            y0 = (row * height) // self.rows
-            y1 = ((row + 1) * height) // self.rows
-            for col in range(self.cols):
-                x0 = (col * width) // self.cols
-                x1 = ((col + 1) * width) // self.cols
-                self.cells.append(Region(x0, y0, x1, y1))
         self.nextIndex = 0
         self.completed = []
         self.leafCount = 0
@@ -100,11 +49,15 @@ class UniformGridSession:
         self.lastColor = None
         self.lastSSE = 0
         self.stepsDone = 0
+        self.cancelled = False
         slots = processGridSeconds * 30 * processStepsPerTick
         self.cellsPerStep = max(1, math.ceil(len(self.cells) / slots))
 
+    def cancel(self):
+        self.cancelled = True
+
     def stepOnce(self):
-        if self.nextIndex >= len(self.cells):
+        if self.cancelled or self.nextIndex >= len(self.cells):
             return False
         end = min(len(self.cells), self.nextIndex + self.cellsPerStep)
         while self.nextIndex < end:
@@ -131,7 +84,7 @@ class UniformGridSession:
         return done
 
     def hasMoreSteps(self):
-        return self.nextIndex < len(self.cells)
+        return (not self.cancelled) and self.nextIndex < len(self.cells)
 
     def renderWorking(self):
         return renderCompletedRegions(self.image, self.completed)

@@ -7,6 +7,7 @@ from constants import (
     shapeRectangle,
     shapeSquare,
 )
+from algorithm import edgeWallMask as _edgeWallMask
 from image import (
     PixImage,
     Region,
@@ -20,26 +21,18 @@ from image import (
 )
 
 # =============================================================================
-# Intelligent reconstruction - assisted by Cursor/Grok
+# Intelligent reconstruction
 # =============================================================================
 
 edgeTraceThreshold = 0.30
 
 # -----------------------------------------------------------------------------
-# Flood fill reconstruction - assisted by Cursor/Grok
+# Flood fill reconstruction
 # -----------------------------------------------------------------------------
 
 _floodSteps = ((-1, 0), (1, 0), (0, -1), (0, 1))
 _floodUnvisited = -2
 _floodWall = -1
-
-def _edgeWallMask(strength, threshold):
-    height = len(strength)
-    width = len(strength[0]) if height else 0
-    return [
-        [strength[y][x] >= threshold for x in range(width)]
-        for y in range(height)
-    ]
 
 def _entropyOfPixels(image, pixels):
     counts = [0] * entropyBins
@@ -291,18 +284,10 @@ def buildFloodFill(image, edgeStrength=None, budget=budgetDefault, shapeType=sha
         walls = _edgeWallMask(edgeStrength, peak * edgeTraceThreshold)
     regions = _floodFillRegions(image, walls)
     regions = _fitRegionsToBudget(image, regions, budget, shapeType)
-
-    painted = [
-        [image.pix[y][x] for x in range(image.width)]
-        for y in range(image.height)
-    ]
-    for region in regions:
-        color = region["color"]
-        for y, x in region["pixels"]:
-            painted[y][x] = color
+    from renderer import renderFloodRegions
     return {
         "regions": regions,
-        "image": PixImage(image.width, image.height, painted),
+        "image": renderFloodRegions(image, regions),
     }
 
 def intelligentReconstruct(image, budget, shapeType=shapeSquare):
