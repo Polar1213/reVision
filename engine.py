@@ -88,10 +88,17 @@ def _uniform(image, budget, shape, snapshots):
     metrics["rows"] = rows
     return Reconstruction(primitives, result, metrics, frames)
 
-def _recursive(image, budget, shape, snapshots):
+def positiveShapeCount(primitives):
+    count = 0
+    for primitive in primitives:
+        if primitive["x1"] > primitive["x0"] and primitive["y1"] > primitive["y0"]:
+            count += 1
+    return count
+
+def _recursive(image, budget, shape, snapshots, minWidth=1, minHeight=1):
     from renderer import renderQuadTreeLeaves
     from session import SplitSession
-    session = SplitSession(image, budget, shape)
+    session = SplitSession(image, budget, shape, minWidth, minHeight)
     frames = None
     if snapshots:
         frames = [renderQuadTreeLeaves(image, session.root)]
@@ -132,9 +139,22 @@ def reconstruct(image, config, snapshots=False):
     if config.method == engineUniform:
         return _uniform(image, budget, shape, snapshots)
     if config.method == engineRecursive:
-        return _recursive(image, budget, shape, snapshots)
+        return _recursive(
+            image, budget, shape, snapshots,
+            config.minRegionWidth, config.minRegionHeight,
+        )
     if config.method == engineIntelligent:
         return _intelligent(image, budget, shape, snapshots)
     raise ValueError(
         f"method must be one of: {engineUniform}, {engineRecursive}, {engineIntelligent}"
     )
+
+def compareUniformAndAdaptive(image, shape, budget, minWidth=1, minHeight=1):
+    uniform = _uniform(image, budget, shape, snapshots=False)
+    shapes = positiveShapeCount(uniform.primitives)
+    adaptive = _recursive(
+        image, max(1, shapes), shape, snapshots=False, minWidth=minWidth, minHeight=minHeight
+    )
+    uniform.metrics["shapes"] = shapes
+    adaptive.metrics["shapes"] = positiveShapeCount(adaptive.primitives)
+    return uniform, adaptive

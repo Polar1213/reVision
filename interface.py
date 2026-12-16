@@ -717,7 +717,8 @@ def processMathEntries(m):
         return [
             ("line", "The biggest error drop is split next."),
             ("line", "gain = parent SSE - child SSE"),
-            ("line", "square -> 4 pieces, rectangle -> 2"),
+            ("line", "priority = gain / added shapes"),
+            ("line", "square adds 3, rectangle adds 1"),
             ("row", "Leaves", f"{progress.leafCount} / {progress.budget}"),
             ("row", "Gain", f"{progress.gain:,}"),
             ("row", "Accuracy", accuracyValue(progress.totalSSE, pixels)),

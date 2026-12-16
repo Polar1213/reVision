@@ -17,10 +17,12 @@ class SplitProgress:
         self.stepsDone = stepsDone
 
 class SplitSession:
-    def __init__(self, image, budget, shapeType=shapeSquare):
+    def __init__(self, image, budget, shapeType=shapeSquare, minWidth=1, minHeight=1):
         self.image = image
         self.budget = budget
         self.shapeType = shapeType
+        self.minWidth = minWidth
+        self.minHeight = minHeight
         self.leafCount = 1
         self.totalSSE = 0
         self.lastGain = None
@@ -43,16 +45,36 @@ class SplitSession:
         self.cancelled = True
 
     def _prepareLeaf(self, node):
-        prepareLeafSplitGain(self.image, node, shapeType=self.shapeType)
-
-    def _splitRank(self, node):
-        return node.splitGain
+        prepareLeafSplitGain(
+            self.image, node, self.shapeType, self.minWidth, self.minHeight
+        )
 
     def _pushLeaf(self, node):
-        rank = self._splitRank(node)
-        if rank is not None and rank > 0:
-            heapq.heappush(self.heap, (-rank, self.tie, node))
+        for index, candidate in enumerate(node._candidates):
+            if candidate.gainPerShape <= 0 or candidate.deltaSSE <= 0:
+                continue
+            heapq.heappush(
+                self.heap, (-candidate.gainPerShape, self.tie, node, index)
+            )
             self.tie += 1
+
+    def _candidate(self, node, index):
+        candidates = getattr(node, "_candidates", None)
+        if not candidates or index >= len(candidates):
+            return None
+        return candidates[index]
+
+    def _usable(self, node, index, priority):
+        if not node.isLeaf():
+            return None
+        candidate = self._candidate(node, index)
+        if candidate is None or candidate.gainPerShape != priority:
+            return None
+        if candidate.deltaSSE <= 0 or candidate.added < 1:
+            return None
+        if self.leafCount + candidate.added > self.budget:
+            return None
+        return candidate
 
     def _progress(self):
         gain = self.root.splitGain if self.lastGain is None else self.lastGain
@@ -64,32 +86,22 @@ class SplitSession:
         if self.cancelled:
             return False
         while self.heap:
-            negRank, tie, node = heapq.heappop(self.heap)
-            if not node.isLeaf():
-                continue
-            rank = self._splitRank(node)
-            if rank is None or rank <= 0:
-                continue
-            if -negRank != rank:
-                self._pushLeaf(node)
+            negPriority, _tie, node, index = heapq.heappop(self.heap)
+            candidate = self._usable(node, index, -negPriority)
+            if candidate is None:
                 continue
 
-            pending = node._pendingChildren
-            if not pending:
-                continue
-            if self.leafCount + len(pending) - 1 > self.budget:
-                continue
-
+            node._pendingChildren = candidate.pending
             children = splitLeafPrepared(node)
             if not children:
                 continue
 
             self.leafCount += len(children) - 1
-            self.lastGain = rank
+            self.lastGain = candidate.deltaSSE
             self.lastWays = len(children)
             self.lastParentSSE = node.sse
-            self.lastChildSSE = node.sse - rank
-            self.totalSSE -= rank
+            self.lastChildSSE = node.sse - candidate.deltaSSE
+            self.totalSSE -= candidate.deltaSSE
             self.stepsDone += 1
             for child in children:
                 self._prepareLeaf(child)
@@ -103,18 +115,7 @@ class SplitSession:
             return False
         probe = list(self.heap)
         while probe:
-            negRank, tie, node = heapq.heappop(probe)
-            if not node.isLeaf():
-                continue
-            rank = self._splitRank(node)
-            if rank is None or rank <= 0:
-                continue
-            if -negRank != rank:
-                continue
-            pending = node._pendingChildren
-            if not pending:
-                continue
-            if self.leafCount + len(pending) - 1 > self.budget:
-                continue
-            return True
+            negPriority, _tie, node, index = heapq.heappop(probe)
+            if self._usable(node, index, -negPriority) is not None:
+                return True
         return False

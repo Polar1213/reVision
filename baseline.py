@@ -169,8 +169,8 @@ def checkBaseline():
     first.cancel()
     assert first.splitOnce() is False
     assert first.leafCount == second.leafCount
-    assert [(rank, tie) for rank, tie, node in first.heap] == [
-        (rank, tie) for rank, tie, node in second.heap
+    assert [(rank, tie) for rank, tie, node, index in first.heap] == [
+        (rank, tie) for rank, tie, node, index in second.heap
     ]
     assert second.splitOnce()
     assert second.leafCount > first.leafCount
