@@ -95,10 +95,13 @@ def positiveShapeCount(primitives):
             count += 1
     return count
 
-def _recursive(image, budget, shape, snapshots, minWidth=1, minHeight=1):
+def _recursive(image, budget, shape, snapshots, minWidth=1, minHeight=1,
+               edgeLambda=0, entropyAlpha=0):
     from renderer import renderQuadTreeLeaves
     from session import SplitSession
-    session = SplitSession(image, budget, shape, minWidth, minHeight)
+    session = SplitSession(
+        image, budget, shape, minWidth, minHeight, edgeLambda, entropyAlpha
+    )
     frames = None
     if snapshots:
         frames = [renderQuadTreeLeaves(image, session.root)]
@@ -142,6 +145,7 @@ def reconstruct(image, config, snapshots=False):
         return _recursive(
             image, budget, shape, snapshots,
             config.minRegionWidth, config.minRegionHeight,
+            config.edgeLambda, config.entropyAlpha,
         )
     if config.method == engineIntelligent:
         return _intelligent(image, budget, shape, snapshots)
@@ -158,3 +162,42 @@ def compareUniformAndAdaptive(image, shape, budget, minWidth=1, minHeight=1):
     uniform.metrics["shapes"] = shapes
     adaptive.metrics["shapes"] = positiveShapeCount(adaptive.primitives)
     return uniform, adaptive
+
+def hybridRun(image, budget, shape, edgeLambda=0, entropyAlpha=0):
+    from renderer import renderQuadTreeLeaves
+    from session import SplitSession
+    session = SplitSession(
+        image, budget, shape, edgeLambda=edgeLambda, entropyAlpha=entropyAlpha
+    )
+    while session.splitOnce():
+        pass
+    rendered = renderQuadTreeLeaves(image, session.root)
+    metrics = compareImages(image, rendered)
+    return {
+        "count": session.leafCount,
+        "ordinarySSE": metrics["sse"],
+        "accountedSSE": session.totalSSE,
+        "edgeLambda": edgeLambda,
+        "entropyAlpha": entropyAlpha,
+    }
+
+def selectHybridParameters(images, budget, shape, grid=(0, 0.5, 1, 2)):
+    rows = []
+    best = None
+    for edgeLambda in grid:
+        for entropyAlpha in grid:
+            ordinary = 0.0
+            for image in images:
+                result = hybridRun(image, budget, shape, edgeLambda, entropyAlpha)
+                ordinary += result["ordinarySSE"]
+                rows.append(result)
+            meanSSE = ordinary / len(images)
+            choice = (meanSSE, edgeLambda, entropyAlpha)
+            if best is None or choice < best[0]:
+                best = (choice, edgeLambda, entropyAlpha)
+    return {
+        "edgeLambda": best[1],
+        "entropyAlpha": best[2],
+        "meanOrdinarySSE": best[0][0],
+        "rows": rows,
+    }

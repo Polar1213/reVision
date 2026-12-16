@@ -41,13 +41,11 @@ def _checkedMinimum(value, name):
         raise ValueError(f"{name} must be at least 1")
     return value
 
-def _asFloat64(value, name):
+def _checkedNonNegative(value, name):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{name} must be a finite number")
     number = float(value)
-    if not math.isfinite(number):
-        raise ValueError(f"{name} must be a finite number")
-    if number < 0:
+    if not math.isfinite(number) or number < 0:
         raise ValueError(f"{name} must be at least 0")
     return number
 
@@ -63,7 +61,7 @@ def _checkedWeights(weights):
         if name not in weightNames:
             allowed = ", ".join(weightNames)
             raise ValueError(f"weight must be one of: {allowed}")
-        checked[name] = _asFloat64(value, f"{name} weight")
+        checked[name] = _checkedNonNegative(value, f"{name} weight")
     return checked
 
 class ReconstructionConfig:
@@ -75,6 +73,8 @@ class ReconstructionConfig:
         minRegionWidth,
         minRegionHeight,
         weights=None,
+        edgeLambda=0,
+        entropyAlpha=0,
     ):
         self.shapeBudget = _checkedBudget(shapeBudget)
         self.method = _checkedChoice(method, engineTypes, "method")
@@ -86,6 +86,8 @@ class ReconstructionConfig:
             minRegionHeight, "minimum region height"
         )
         self.weights = _checkedWeights(weights)
+        self.edgeLambda = _checkedNonNegative(edgeLambda, "edge lambda")
+        self.entropyAlpha = _checkedNonNegative(entropyAlpha, "entropy alpha")
 
     def toDict(self):
         weights = None
@@ -98,6 +100,8 @@ class ReconstructionConfig:
             "minRegionWidth": self.minRegionWidth,
             "minRegionHeight": self.minRegionHeight,
             "weights": weights,
+            "edgeLambda": self.edgeLambda,
+            "entropyAlpha": self.entropyAlpha,
         }
 
     @staticmethod
@@ -114,8 +118,9 @@ class ReconstructionConfig:
         for name in required:
             if name not in data:
                 raise ValueError(f"configuration is missing {name}")
+        optional = ("weights", "edgeLambda", "entropyAlpha")
         for name in data:
-            if name not in required and name != "weights":
+            if name not in required and name not in optional:
                 raise ValueError(f"unknown configuration setting {name}")
         return ReconstructionConfig(
             data["shapeBudget"],
@@ -124,4 +129,6 @@ class ReconstructionConfig:
             data["minRegionWidth"],
             data["minRegionHeight"],
             data.get("weights"),
+            data.get("edgeLambda", 0),
+            data.get("entropyAlpha", 0),
         )
