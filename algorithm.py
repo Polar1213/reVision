@@ -72,6 +72,15 @@ def summedArea(rgb):
 def rectangleSum(table, x0, y0, x1, y1):
     return table[y1, x1] - table[y0, x1] - table[y1, x0] + table[y0, x0]
 
+def _finiteSSE(residual, totalSquared):
+    scale = float(np.sum(totalSquared))
+    limit = max(1e-6, 1e-8 * scale)
+    if residual < -limit:
+        raise ValueError(f"SSE residual {residual} is too negative to be rounding")
+    if residual < 0.0:
+        return 0.0
+    return residual
+
 def regionStats(sums, squares, x0, y0, x1, y1):
     if x1 <= x0 or y1 <= y0:
         raise ValueError("region is empty")
@@ -80,13 +89,7 @@ def regionStats(sums, squares, x0, y0, x1, y1):
     totalSquared = rectangleSum(squares, x0, y0, x1, y1)
     mean = total / count
     residual = float(np.sum(totalSquared - (total * total) / count))
-    scale = float(np.sum(totalSquared))
-    limit = max(1e-6, 1e-8 * scale)
-    if residual < -limit:
-        raise ValueError(f"SSE residual {residual} is too negative to be rounding")
-    if residual < 0.0:
-        residual = 0.0
-    return count, (float(mean[0]), float(mean[1]), float(mean[2])), residual
+    return count, (float(mean[0]), float(mean[1]), float(mean[2])), _finiteSSE(residual, totalSquared)
 
 def ensureSummedArea(image):
     tables = getattr(image, "summedArea", None)
@@ -285,6 +288,8 @@ sobelHorizontal = (
 )
 
 def applyConvolution(image, kernel):
+    # Valid convolution: the kernel is applied only where it lies inside the
+    # image. The one-pixel border stays 0. This is not replicated padding.
     height = image.height
     width = image.width
     kernelRows = len(kernel)
@@ -321,6 +326,77 @@ def sobelEdgeStrength(image):
             for col in range(grey.width)
         ])
     return strength
+
+def normalizedEdgeStrength(image):
+    strength = sobelEdgeStrength(image)
+    peak = 0.0
+    for row in strength:
+        for value in row:
+            if value > peak:
+                peak = value
+    if peak <= 0.0:
+        return [[0.0 for _ in row] for row in strength]
+    return [[value / peak for value in row] for row in strength]
+
+def normalizedEntropy(image, region, cache):
+    key = (region.x0, region.y0, region.x1, region.y1)
+    if key not in cache:
+        cache[key] = calculateEntropy(image, region) / math.log2(entropyBins)
+    return cache[key]
+
+class ImportanceMap:
+    def __init__(self, image, edgeLambda):
+        if edgeLambda < 0:
+            raise ValueError("edge lambda must be at least 0")
+        self.pix = image.pix
+        self.edgeLambda = float(edgeLambda)
+        self.width = image.width
+        self.height = image.height
+        edges = normalizedEdgeStrength(image)
+        weight = np.ones((image.height, image.width), dtype=np.float64)
+        for y in range(image.height):
+            for x in range(image.width):
+                weight[y, x] = 1.0 + self.edgeLambda * edges[y][x]
+        pixels = np.asarray(image.pix, dtype=np.float64)
+        weighted = pixels * weight[:, :, None]
+        self.weight = _prefixedSums(weight[:, :, None])[:, :, 0]
+        self.weightedValue = _prefixedSums(weighted)
+        self.weightedSquare = _prefixedSums(weighted * pixels)
+        self.entropyCache = {}
+
+def _prefixedSums(values):
+    return np.pad(values.cumsum(axis=0).cumsum(axis=1), ((1, 0), (1, 0), (0, 0)))
+
+def ensureImportance(image, edgeLambda):
+    current = getattr(image, "importance", None)
+    if (
+        current is not None
+        and current.pix is image.pix
+        and current.edgeLambda == float(edgeLambda)
+        and current.width == image.width
+        and current.height == image.height
+    ):
+        return current
+    current = ImportanceMap(image, edgeLambda)
+    image.importance = current
+    return current
+
+def weightedRegionStats(importance, x0, y0, x1, y1):
+    if x1 <= x0 or y1 <= y0:
+        raise ValueError("region is empty")
+    weight = float(rectangleSum(importance.weight, x0, y0, x1, y1))
+    if weight <= 0.0:
+        raise ValueError("region weight is zero")
+    total = rectangleSum(importance.weightedValue, x0, y0, x1, y1)
+    totalSquared = rectangleSum(importance.weightedSquare, x0, y0, x1, y1)
+    mean = total / weight
+    residual = float(np.sum(totalSquared - (total * total) / weight))
+    return weight, (float(mean[0]), float(mean[1]), float(mean[2])), _finiteSSE(residual, totalSquared)
+
+def hybridGain(deltaSSE, childCount, parentEntropyNorm, alpha):
+    if alpha < 0:
+        raise ValueError("entropy alpha must be at least 0")
+    return gainPerShape(deltaSSE, childCount) * (1.0 + alpha * parentEntropyNorm)
 
 def edgeWallMask(strength, threshold):
     height = len(strength)
@@ -364,20 +440,63 @@ class QuadTreeNode:
         full = Region(0, 0, image.width, image.height)
         return QuadTreeNode.fromImageRegion(image, full, depth=0)
 
-def prepareLeafSplitGain(image, node, shapeType=shapeSquare, minWidth=1, minHeight=1):
+def prepareLeafSplitGain(
+    image, node, shapeType=shapeSquare, minWidth=1, minHeight=1,
+    edgeLambda=0, entropyAlpha=0,
+):
     node._candidates = []
     bestDelta = 0
+    bestPriority = 0
     bestPending = None
+    useHybrid = edgeLambda != 0 or entropyAlpha != 0
+    importance = ensureImportance(image, edgeLambda) if useHybrid else None
+    parentEntropy = 0.0
+    parentWeighted = None
+    if useHybrid:
+        parentWeighted = weightedRegionStats(
+            importance, node.region.x0, node.region.y0,
+            node.region.x1, node.region.y1,
+        )[2]
+        if entropyAlpha != 0:
+            parentEntropy = normalizedEntropy(
+                image, node.region, importance.entropyCache
+            )
     for parts in midpointSplits(node.region, shapeType, minWidth, minHeight):
-        delta, pending = scorePartition(image, node.sse, parts)
-        if pending is None or delta <= 0:
-            continue
-        perShape = gainPerShape(delta, len(pending))
-        node._candidates.append(SplitCandidate(perShape, delta, pending))
-        if delta > bestDelta:
-            bestDelta = delta
+        if not useHybrid:
+            delta, pending = scorePartition(image, node.sse, parts)
+            if pending is None or delta <= 0:
+                continue
+            priority = gainPerShape(delta, len(pending))
+            unweightedDelta = delta
+        else:
+            pending = []
+            weightedSum = 0.0
+            unweightedSum = 0.0
+            for part in parts:
+                color, sse = regionAverageAndSSE(
+                    image, part.x0, part.y0, part.x1, part.y1
+                )
+                weightedSum += weightedRegionStats(
+                    importance, part.x0, part.y0, part.x1, part.y1
+                )[2]
+                unweightedSum += sse
+                pending.append((part, color, sse))
+            if len(pending) < 2:
+                continue
+            unweightedDelta = node.sse - unweightedSum
+            priority = hybridGain(
+                parentWeighted - weightedSum, len(pending),
+                parentEntropy, entropyAlpha,
+            )
+            if priority <= 0:
+                continue
+        node._candidates.append(SplitCandidate(priority, unweightedDelta, pending))
+        if priority > bestPriority:
+            bestPriority = priority
             bestPending = pending
-    node.splitGain = bestDelta
+        if unweightedDelta > bestDelta:
+            bestDelta = unweightedDelta
+    node.splitGain = bestPriority if useHybrid else bestDelta
     node._pendingChildren = bestPending
     return node.splitGain
 

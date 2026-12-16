@@ -17,12 +17,15 @@ class SplitProgress:
         self.stepsDone = stepsDone
 
 class SplitSession:
-    def __init__(self, image, budget, shapeType=shapeSquare, minWidth=1, minHeight=1):
+    def __init__(self, image, budget, shapeType=shapeSquare, minWidth=1, minHeight=1,
+                 edgeLambda=0, entropyAlpha=0):
         self.image = image
         self.budget = budget
         self.shapeType = shapeType
         self.minWidth = minWidth
         self.minHeight = minHeight
+        self.edgeLambda = edgeLambda
+        self.entropyAlpha = entropyAlpha
         self.leafCount = 1
         self.totalSSE = 0
         self.lastGain = None
@@ -46,12 +49,13 @@ class SplitSession:
 
     def _prepareLeaf(self, node):
         prepareLeafSplitGain(
-            self.image, node, self.shapeType, self.minWidth, self.minHeight
+            self.image, node, self.shapeType, self.minWidth, self.minHeight,
+            self.edgeLambda, self.entropyAlpha,
         )
 
     def _pushLeaf(self, node):
         for index, candidate in enumerate(node._candidates):
-            if candidate.gainPerShape <= 0 or candidate.deltaSSE <= 0:
+            if candidate.gainPerShape <= 0:
                 continue
             heapq.heappush(
                 self.heap, (-candidate.gainPerShape, self.tie, node, index)
@@ -70,7 +74,7 @@ class SplitSession:
         candidate = self._candidate(node, index)
         if candidate is None or candidate.gainPerShape != priority:
             return None
-        if candidate.deltaSSE <= 0 or candidate.added < 1:
+        if candidate.gainPerShape <= 0 or candidate.added < 1:
             return None
         if self.leafCount + candidate.added > self.budget:
             return None
