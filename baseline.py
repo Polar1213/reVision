@@ -44,16 +44,16 @@ golden = {
     "quads": [(0, 0, 4, 3), (4, 0, 8, 3), (0, 3, 4, 6), (4, 3, 8, 6)],
     "uniform-square-50": {
         "count": 49, "cols": 7, "rows": 7, "sse": 2850,
-        "checksum": 5871518,
+        "checksum": 8699758,
     },
     "uniform-rectangle-50": {
         "count": 48, "cols": 6, "rows": 8, "sse": 5700,
-        "checksum": 2696048,
+        "checksum": 9555075,
     },
     "recursive-square-50": {
-        "count": 40, "sse": 3800, "checksum": 9324167,
-        "finalLeaves": 40, "finalSSE": 3800,
-        "gains": [None, 368064, 21716, 21716, 21716, 21716, 2670, 2670, 2670, 2670, 2670, 2670, 2670, 2670],
+        "count": 40, "sse": 3800, "checksum": 9757703,
+        "finalLeaves": 40, "finalSSE": 3796,
+        "gains": [None, 368076, 21714, 21714, 21714, 21714, 2670, 2670, 2670, 2670, 2670, 2670, 2670, 2670],
     },
     "recursive-rectangle-80": {
         "count": 48, "sse": 0, "checksum": 496556,
@@ -67,7 +67,7 @@ def checkBaseline():
     from algorithm import quadrantRegions
     image = sampleImage()
     full = Region(0, 0, image.width, image.height)
-    color, sse = regionAverageAndSSE(image.pix, 0, 0, image.width, image.height)
+    color, sse = regionAverageAndSSE(image, 0, 0, image.width, image.height)
     assert list(color) == golden["average"]
     assert sse == golden["regionSSE"]
     assert round(calculateEntropy(image, full), 6) == golden["entropy"]

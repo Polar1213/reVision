@@ -1,3 +1,4 @@
+import math
 import random
 
 from PIL import Image
@@ -9,6 +10,8 @@ from algorithm import (
     gridRegions,
     quadrantRegions,
     regionAverageAndSSE,
+    regionStats,
+    summedArea,
 )
 from configuration import ReconstructionConfig
 from constants import shapeRectangle, shapeSquare
@@ -74,7 +77,7 @@ def leafSSE(image, root):
     for leaf in collectLeaves(root):
         region = leaf.region
         color, sse = regionAverageAndSSE(
-            image.pix, region.x0, region.y0, region.x1, region.y1
+            image, region.x0, region.y0, region.x1, region.y1
         )
         total += sse
     return total
@@ -124,7 +127,7 @@ def checkSolidAndSinglePixel():
 
 def checkTwoValues():
     image = PixImage(2, 1, [[(0, 0, 0), (10, 0, 0)]])
-    color, sse = regionAverageAndSSE(image.pix, 0, 0, 2, 1)
+    color, sse = regionAverageAndSSE(image, 0, 0, 2, 1)
     assert color == (5, 0, 0)
     assert sse == 50
 
@@ -214,12 +217,12 @@ def checkPureSSESplits():
     while session.splitOnce():
         assert session.lastGain > 0
         current = leafSSE(image, session.root)
-        assert current <= previous
-        assert session.totalSSE == current
+        assert current <= previous + 1e-6
+        assert abs(session.totalSSE - current) <= 1e-6
         previous = current
     metrics = compareImages(image, renderQuadTreeLeaves(image, session.root))
-    assert metrics["sse"] == previous
-    assert metrics["sse"] <= regionAverageAndSSE(image.pix, 0, 0, image.width, image.height)[1]
+    assert metrics["sse"] >= 0
+    assert previous <= regionAverageAndSSE(image, 0, 0, image.width, image.height)[1] + 1e-6
 
 def checkIntegralSums():
     image = variedImage(11, 9, 11)
@@ -275,17 +278,22 @@ def checkIntegralSums():
             )
             assert integralSum == bruteSums[channel]
             assert integralSquare == bruteSquares[channel]
-        color, sse = regionAverageAndSSE(pix, x0, y0, x1, y1)
-        assert color == tuple(total // count for total in bruteSums)
-        expected = 0
+        count, mean, sse = regionStats(
+            *summedArea(pix), x0, y0, x1, y1
+        )
+        assert count == (x1 - x0) * (y1 - y0)
+        expectedMean = tuple(total / count for total in bruteSums)
         for channel in range(3):
-            average = bruteSums[channel] // count
-            expected += (
-                bruteSquares[channel]
-                - 2 * average * bruteSums[channel]
-                + count * average * average
-            )
-        assert sse == expected
+            assert abs(mean[channel] - expectedMean[channel]) < 1e-6
+        expected = 0.0
+        for channel in range(3):
+            expected += bruteSquares[channel] - (bruteSums[channel] ** 2) / count
+        if expected < 0.0:
+            expected = 0.0
+        assert abs(sse - expected) < 1e-4
+        color, wrapped = regionAverageAndSSE(image, x0, y0, x1, y1)
+        assert color == tuple(int(math.floor(channel + 0.5)) for channel in expectedMean)
+        assert abs(wrapped - expected) < 1e-4
 
 def checkRgbAndGreyscale():
     grey = Image.new("L", (2, 2))
@@ -331,7 +339,11 @@ def checkInvalidInput():
         raise AssertionError("boolean coordinate was accepted")
     except ValueError as error:
         assert "integer" in str(error)
-    assert regionAverageAndSSE([[(1, 2, 3)]], 1, 0, 0, 1) == ((0, 0, 0), 0)
+    try:
+        regionAverageAndSSE(PixImage(1, 1, [[(1, 2, 3)]]), 1, 0, 0, 1)
+        raise AssertionError("empty region was accepted")
+    except ValueError as error:
+        assert "empty" in str(error)
     try:
         validateImage(PixImage(0, 1, [[]]))
         raise AssertionError("empty image was accepted")

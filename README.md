@@ -30,10 +30,10 @@ ruff check .
 pytest
 ```
 
-`pip install -e ".[dev]"` installs the package, Pillow, pytest, and ruff. The same commands run in GitHub Actions on Python 3.12, 3.13, and 3.14.
+`pip install -e ".[dev]"` installs the package, NumPy, Pillow, pytest, and ruff. The same commands run in GitHub Actions on Python 3.12, 3.13, and 3.14.
 
 Launching the window with `python reVision.py` still needs the CMU Graphics folder next to this project. The tests do not.
 
 ## Behavior
 
-Reconstruction mathematics is unchanged. Choosing a file for upload now reads the suffix with `Path`, so an unsupported file is rejected instead of raising `NameError`.
+Rectangular mean and SSE use a summed-area table. The mean is `sum / n`, and the SSE is `sum(x^2) - sum(x)^2 / n`, with the table built in float64 before any squaring. A query is constant for the three channels after one pass over the image. The painted color is that mean rounded to the nearest uint8. Flood-fill regions are still averaged by scanning their pixels, because those regions are not rectangles. Choosing a file for upload reads the suffix with `Path`, so an unsupported file is rejected instead of raising `NameError`.

@@ -1,5 +1,7 @@
 import math
 
+import numpy as np
+
 from constants import shapeRectangle, shapeSquare
 
 # =============================================================================
@@ -46,37 +48,81 @@ def checkedRegion(width, height, x0, y0, x1, y1):
         raise ValueError("region is out of bounds")
     return Region(x0, y0, x1, y1)
 
-def regionAverageAndSSE(pix, x0, y0, x1, y1):
-    totalR = totalG = totalB = 0
-    sumR2 = sumG2 = sumB2 = 0
-    count = 0
-    for y in range(y0, y1):
-        row = pix[y]
-        for x in range(x0, x1):
-            r, g, b = row[x]
-            totalR += r
-            totalG += g
-            totalB += b
-            sumR2 += r * r
-            sumG2 += g * g
-            sumB2 += b * b
-            count += 1
+# -----------------------------------------------------------------------------
+# Summed-area mean and SSE
+# sum(R) = S[y1, x1] - S[y0, x1] - S[y1, x0] + S[y0, x0]
+# -----------------------------------------------------------------------------
 
-    if count == 0:
-        return (0, 0, 0), 0
+class SummedArea:
+    def __init__(self, pix, width, height):
+        self.pix = pix
+        self.width = width
+        self.height = height
+        self.sums, self.squares = summedArea(pix)
 
-    avgR = totalR // count
-    avgG = totalG // count
-    avgB = totalB // count
-    sse = (
-        sumR2 - 2 * avgR * totalR + count * avgR * avgR
-        + sumG2 - 2 * avgG * totalG + count * avgG * avgG
-        + sumB2 - 2 * avgB * totalB + count * avgB * avgB
-    )
-    return (avgR, avgG, avgB), sse
+def summedArea(rgb):
+    pixels = np.asarray(rgb, dtype=np.float64)
+    if pixels.ndim != 3 or pixels.shape[2] != 3:
+        raise ValueError("summed area expects RGB pixels")
+    squared = pixels * pixels
+    sums = np.pad(pixels.cumsum(axis=0).cumsum(axis=1), ((1, 0), (1, 0), (0, 0)))
+    squares = np.pad(squared.cumsum(axis=0).cumsum(axis=1), ((1, 0), (1, 0), (0, 0)))
+    return sums, squares
+
+def rectangleSum(table, x0, y0, x1, y1):
+    return table[y1, x1] - table[y0, x1] - table[y1, x0] + table[y0, x0]
+
+def regionStats(sums, squares, x0, y0, x1, y1):
+    if x1 <= x0 or y1 <= y0:
+        raise ValueError("region is empty")
+    count = (x1 - x0) * (y1 - y0)
+    total = rectangleSum(sums, x0, y0, x1, y1)
+    totalSquared = rectangleSum(squares, x0, y0, x1, y1)
+    mean = total / count
+    residual = float(np.sum(totalSquared - (total * total) / count))
+    scale = float(np.sum(totalSquared))
+    limit = max(1e-6, 1e-8 * scale)
+    if residual < -limit:
+        raise ValueError(f"SSE residual {residual} is too negative to be rounding")
+    if residual < 0.0:
+        residual = 0.0
+    return count, (float(mean[0]), float(mean[1]), float(mean[2])), residual
+
+def ensureSummedArea(image):
+    tables = getattr(image, "summedArea", None)
+    if (
+        tables is not None
+        and tables.pix is image.pix
+        and tables.width == image.width
+        and tables.height == image.height
+    ):
+        return tables
+    tables = SummedArea(image.pix, image.width, image.height)
+    image.summedArea = tables
+    return tables
+
+def uint8Mean(mean):
+    color = []
+    for channel in mean:
+        rounded = int(math.floor(float(channel) + 0.5))
+        if rounded < 0:
+            rounded = 0
+        elif rounded > 255:
+            rounded = 255
+        color.append(rounded)
+    return tuple(color)
+
+def regionAverageAndSSE(image, x0, y0, x1, y1):
+    if x1 <= x0 or y1 <= y0:
+        raise ValueError("region is empty")
+    tables = ensureSummedArea(image)
+    _count, mean, sse = regionStats(tables.sums, tables.squares, x0, y0, x1, y1)
+    return uint8Mean(mean), sse
 
 def averageColor(image, x0, y0, x1, y1):
-    color, sse = regionAverageAndSSE(image.pix, x0, y0, x1, y1)
+    if x1 <= x0 or y1 <= y0:
+        return (0, 0, 0)
+    color, sse = regionAverageAndSSE(image, x0, y0, x1, y1)
     return color
 
 entropyBins = 16
@@ -171,13 +217,13 @@ def binarySplitOptions(region):
         ])
     return options
 
-def scorePartition(pix, parentSSE, parts):
+def scorePartition(image, parentSSE, parts):
     pending = []
     childSSESum = 0
     for part in parts:
         if part.width() <= 0 or part.height() <= 0:
             continue
-        color, sse = regionAverageAndSSE(pix, part.x0, part.y0, part.x1, part.y1)
+        color, sse = regionAverageAndSSE(image, part.x0, part.y0, part.x1, part.y1)
         pending.append((part, color, sse))
         childSSESum += sse
     if len(pending) < 2:
@@ -276,7 +322,7 @@ class QuadTreeNode:
     @staticmethod
     def fromImageRegion(image, region, depth=0):
         color, sse = regionAverageAndSSE(
-            image.pix, region.x0, region.y0, region.x1, region.y1
+            image, region.x0, region.y0, region.x1, region.y1
         )
         return QuadTreeNode(
             region, color, sse, depth, children=[], splitGain=None
@@ -289,13 +335,12 @@ class QuadTreeNode:
 
 def prepareLeafSplitGain(image, node, shapeType=shapeSquare):
     region = node.region
-    pix = image.pix
 
     if shapeType == shapeRectangle:
         bestGain = 0
         bestPending = None
         for parts in binarySplitOptions(region):
-            gain, pending = scorePartition(pix, node.sse, parts)
+            gain, pending = scorePartition(image, node.sse, parts)
             if pending is not None and gain > bestGain:
                 bestGain = gain
                 bestPending = pending
@@ -314,7 +359,7 @@ def prepareLeafSplitGain(image, node, shapeType=shapeSquare):
         node._pendingChildren = None
         return 0
 
-    gain, pending = scorePartition(pix, node.sse, quads)
+    gain, pending = scorePartition(image, node.sse, quads)
     node.splitGain = gain if pending is not None else 0
     node._pendingChildren = pending
     return node.splitGain
